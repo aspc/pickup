@@ -2,6 +2,16 @@
 
 import type { ServicePeriod, TripDirection } from '@/types/servicePeriod'
 
+export interface DateRange {
+  start: string
+  end: string
+}
+
+function parseCalendarDate(date: string): Date {
+  const [year, month, day] = date.split('-').map(Number)
+  return new Date(year, month - 1, day)
+}
+
 export function isDateInRange(
   date: string,
   range: {
@@ -93,4 +103,63 @@ export function isFlightPastDeadline(
     periodName: period.name,
     deadline,
   }
+}
+
+export function formatDeadlineForDisplay(deadline: string): string {
+  const deadlineDate = new Date(deadline)
+  const weekday = deadlineDate.toLocaleDateString('en-US', {
+    timeZone: 'America/Los_Angeles',
+    weekday: 'long',
+  })
+  const datePart = deadlineDate.toLocaleDateString('en-US', {
+    timeZone: 'America/Los_Angeles',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  })
+  const timePart = deadlineDate.toLocaleTimeString('en-US', {
+    timeZone: 'America/Los_Angeles',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+
+  return `${weekday}, ${datePart} at ${timePart} PT`
+}
+
+function formatShortDateRange(range: DateRange): string {
+  const start = parseCalendarDate(range.start)
+  const end = parseCalendarDate(range.end)
+  const startMonth = start.toLocaleDateString('en-US', { month: 'long' })
+  const endMonth = end.toLocaleDateString('en-US', { month: 'long' })
+  const startDay = start.getDate()
+  const endDay = end.getDate()
+
+  if (range.start === range.end) {
+    return `${startMonth} ${startDay}`
+  }
+
+  if (startMonth === endMonth) {
+    return `${startMonth} ${startDay}-${endDay}`
+  }
+
+  return `${startMonth} ${startDay}-${endMonth} ${endDay}`
+}
+
+export function formatCoverageWindowForDisplay(
+  period: ServicePeriod,
+): string[] {
+  const directions = [
+    period.outbound && 'Outbound',
+    period.inbound && 'Inbound',
+  ]
+    .filter(Boolean)
+    .join(', ')
+
+  return [
+    `${directions}: ${formatShortDateRange({
+      start: period.coverage_start,
+      end: period.coverage_end,
+    })}`,
+  ]
 }
