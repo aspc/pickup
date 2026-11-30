@@ -9,7 +9,7 @@ import { PageContainer, PageHeader } from '@/components/ui/PageHeader'
 import {
   formatDeadlineForDisplay,
   formatCoverageWindowForDisplay,
-} from '@/config/servicePeriodHelpers'
+} from '@/lib/servicePeriodUtils'
 import { ServicePeriod } from '@/types/servicePeriod'
 import { useEffect, useState } from 'react'
 
