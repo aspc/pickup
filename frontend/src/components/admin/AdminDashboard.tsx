@@ -1,0 +1,927 @@
+'use client'
+
+import type { AdminSummaryDto } from '@/contracts/readModels'
+import type { NoShowRiderInfo } from '@/utils/adminMatchNoShows'
+import { ButtonLink } from '@/components/ui/Button'
+import { requestJson } from '@/utils/api'
+import {
+  estimateCancellationFee,
+  formatCancellationFee,
+} from '@/utils/cancellationFees'
+import EmailComposerModal from '@/components/admin/EmailComposerModal'
+import { AddServicePeriodModal } from '@/components/admin/AddServicePeriod'
+import { useEffect, useState } from 'react'
+
+const formatDateTime = (dateString: string): string => {
+  const date = new Date(dateString)
+  const datePart = date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'America/Los_Angeles',
+  })
+  const timePart = date.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'America/Los_Angeles',
+  })
+
+  return `${datePart} – ${timePart} PT`
+}
+
+const formatDateForInput = (date: Date): string => {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+const getDefaultUnmatchedDateWindow = () => {
+  const start = new Date()
+  start.setDate(start.getDate() - 7)
+
+  const end = new Date()
+  end.setMonth(end.getMonth() + 1)
+
+  return {
+    start: formatDateForInput(start),
+    end: formatDateForInput(end),
+  }
+}
+
+export default function AdminDashboard() {
+  const [loading, setLoading] = useState(true)
+  const [school, setSchool] = useState<string>('')
+  const [matchRate, setMatchRate] = useState<number>(0)
+  const [matchedRiders, setMatchedRiders] = useState<number>(0)
+  const [totalRiders, setTotalRiders] = useState<number>(0)
+  const [algorithmLastRan, setAlgorithmLastRan] = useState<string>('')
+  const [lastRunStatus, setLastRunStatus] = useState<string>('')
+  const [nextScheduledRunDate, setNextScheduledRunDate] = useState<string>('')
+  const [nextScheduledRunTarget, setNextScheduledRunTarget] =
+    useState<string>('')
+  const [unmatchedFlightsCount, setUnmatchedFlightsCount] = useState<number>(0)
+  const [unmatchedDateStart, setUnmatchedDateStart] = useState<string>(
+    () => getDefaultUnmatchedDateWindow().start,
+  )
+  const [unmatchedDateEnd, setUnmatchedDateEnd] = useState<string>(
+    () => getDefaultUnmatchedDateWindow().end,
+  )
+
+  //service period
+  const [showAddServiceModal, setShowAddServiceModal] = useState(false)
+
+  //Dropdown for service periods
+  const [servicePeriods, setServicePeriods] = useState<
+    { id: string; name: string }[]
+  >([])
+
+  const [selectedServicePeriod, setSelectedServicePeriod] = useState('')
+
+  //EmailComposer
+  const [showMatchEmailComposer, setShowMatchEmailComposer] = useState(false)
+
+  // Unmatched emails state
+  const [unmatchedEmailDateStart, setUnmatchedEmailDateStart] =
+    useState<string>(() => formatDateForInput(new Date()))
+  const [unmatchedEmailDateEnd, setUnmatchedEmailDateEnd] = useState<string>('')
+  const [showUnmatchedEmailComposer, setShowUnmatchedEmailComposer] =
+    useState(false)
+
+  // Match cancellations (for fee billing)
+  const [cancellationsDateStart, setCancellationsDateStart] = useState<string>(
+    () => {
+      const d = new Date()
+      d.setMonth(d.getMonth() - 1)
+      return d.toISOString().split('T')[0]
+    },
+  )
+  const [cancellationsDateEnd, setCancellationsDateEnd] = useState<string>(
+    () => new Date().toISOString().split('T')[0],
+  )
+  const [cancellationsLoading, setCancellationsLoading] = useState(false)
+  const [cancellationsFetchTarget, setCancellationsFetchTarget] = useState<
+    'billable' | 'waived' | null
+  >(null)
+  const [cancellationsView, setCancellationsView] = useState<
+    'billable' | 'waived' | null
+  >(null)
+  const [cancellations, setCancellations] = useState<
+    Array<{
+      id: number
+      ride_id: number
+      user_id: string
+      flight_id: number
+      cancelled_at: string
+      match_date: string
+      match_time: string
+      airport: string
+      to_airport: boolean
+      is_subsidized: boolean | null
+      cancelled_after_deadline: boolean
+      cancelled_before_1hr: boolean
+      cancellation_type: string | null
+      waived: boolean
+      firstname?: string
+      lastname?: string
+      email?: string
+    }>
+  >([])
+
+  // Match no-shows: missing reports, pickup / delay follow-up
+  const [noShowsDateStart, setNoShowsDateStart] = useState<string>(() => {
+    const d = new Date()
+    d.setMonth(d.getMonth() - 1)
+    return d.toISOString().split('T')[0]
+  })
+  const [noShowsDateEnd, setNoShowsDateEnd] = useState<string>(
+    () => new Date().toISOString().split('T')[0],
+  )
+  const [noShowsLoading, setNoShowsLoading] = useState(false)
+  const [noShowRows, setNoShowRows] = useState<
+    Array<{
+      rideId: number
+      missingUserId: string
+      name: string
+      /** Match date for this ride (`Matches.date` on the group / ride). */
+      matchDate: string | null
+      reporterCount: number
+      /** Distinct riders on this ride in the loaded match rows (group size for ratio). */
+      rideRosterSize: number
+      info: NoShowRiderInfo
+    }>
+  >([])
+
+  useEffect(() => {
+    const fetchDashboardData = async () => {
+      try {
+        const defaultWindow = getDefaultUnmatchedDateWindow()
+        const params = new URLSearchParams({
+          unmatchedStart: unmatchedDateStart || defaultWindow.start,
+          unmatchedEnd: unmatchedDateEnd || defaultWindow.end,
+        })
+        const summary = await requestJson<AdminSummaryDto>(
+          `/api/admin/dashboard-summary?${params.toString()}`,
+        )
+
+        setSchool(summary.school)
+        setAlgorithmLastRan(summary.algorithmLastRan)
+        setLastRunStatus(summary.lastRunStatus)
+        setNextScheduledRunDate(summary.nextScheduledRunDate)
+        setNextScheduledRunTarget(summary.nextScheduledRunTarget)
+        setTotalRiders(summary.totalRiders)
+        setMatchedRiders(summary.matchedRiders)
+        setMatchRate(summary.matchRate)
+        setUnmatchedFlightsCount(summary.unmatchedFlightsCount)
+      } catch (error) {
+        console.error('Error fetching dashboard data:', error)
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    fetchDashboardData()
+  }, [unmatchedDateStart, unmatchedDateEnd])
+
+  useEffect(() => {
+    async function loadServicePeriods() {
+      const response = await fetch('/api/admin/service-period')
+
+      if (!response.ok) {
+        throw new Error('Failed to load service periods')
+      }
+
+      const data = await response.json()
+
+      setServicePeriods(data)
+    }
+
+    loadServicePeriods()
+  }, [])
+
+  const fetchCancellations = async (waived: boolean) => {
+    if (!cancellationsDateStart || !cancellationsDateEnd) return
+    setCancellationsLoading(true)
+    setCancellationsFetchTarget(waived ? 'waived' : 'billable')
+    try {
+      const result = await requestJson<{ rows: typeof cancellations }>(
+        `/api/admin/reports?kind=cancellations&start=${encodeURIComponent(cancellationsDateStart)}&end=${encodeURIComponent(cancellationsDateEnd)}&waived=${waived}`,
+      )
+      setCancellations(result.rows)
+      setCancellationsView(waived ? 'waived' : 'billable')
+    } catch (err) {
+      console.error('Error fetching cancellations:', err)
+      setCancellations([])
+      setCancellationsView(null)
+    } finally {
+      setCancellationsLoading(false)
+      setCancellationsFetchTarget(null)
+    }
+  }
+
+  const fetchMatchNoShows = async () => {
+    if (!noShowsDateStart || !noShowsDateEnd) return
+    setNoShowsLoading(true)
+    try {
+      const result = await requestJson<{ rows: typeof noShowRows }>(
+        `/api/admin/reports?kind=no-shows&start=${encodeURIComponent(noShowsDateStart)}&end=${encodeURIComponent(noShowsDateEnd)}`,
+      )
+      setNoShowRows(result.rows)
+    } catch (err) {
+      console.error('Error fetching match no-shows:', err)
+      setNoShowRows([])
+    } finally {
+      setNoShowsLoading(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="relative">
+        <div className="flex min-h-[60vh] items-center justify-center p-4">
+          <div
+            className="flex items-center gap-3"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="h-8 w-8 animate-spin rounded-full border-[3px] border-sage border-r-transparent"></div>
+            <span className="text-lg font-medium text-ink">
+              Loading Dashboard...
+            </span>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="px-4 pb-16 pt-8 sm:px-6">
+      <div className="mx-auto max-w-7xl">
+        {/* Header */}
+        <h1 className="mb-8 font-display text-[32px] font-semibold text-navy sm:text-[40px]">
+          Pickup Dashboard
+        </h1>
+
+        {/* Stats Cards - 5 Column Grid */}
+        <div className="mb-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-5">
+          {/* Card 1: Last Run */}
+          <div className="overflow-hidden rounded-lg border border-line bg-card shadow-card">
+            <div className="p-6">
+              <p className="mb-2 text-sm text-stone">Last Run</p>
+              <p className="mb-2 text-2xl font-semibold tabular-nums text-navy">
+                {algorithmLastRan || 'Never'}
+              </p>
+              {lastRunStatus && (
+                <div className="mt-2">
+                  <span className="inline-block rounded border border-line bg-paper px-2 py-1 text-xs text-stone">
+                    {lastRunStatus}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Card 2: Next Scheduled Run */}
+          <div className="overflow-hidden rounded-lg border border-line bg-card shadow-card">
+            <div className="p-6">
+              <p className="mb-2 text-sm text-stone">Next Scheduled Run</p>
+              <p className="mb-2 text-2xl font-semibold tabular-nums text-navy">
+                {nextScheduledRunDate || 'N/A'}
+              </p>
+              {nextScheduledRunTarget && (
+                <div className="mt-2">
+                  <span className="inline-block rounded border border-line bg-paper px-2 py-1 text-xs text-stone">
+                    Scheduled ({nextScheduledRunTarget})
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Card 3: Match Rate */}
+          <div className="overflow-hidden rounded-lg border border-line bg-card shadow-card">
+            <div className="p-6">
+              <p className="mb-2 text-sm text-stone">Match Rate</p>
+              <p className="mb-2 text-3xl font-semibold tabular-nums text-navy">
+                {matchRate}%
+              </p>
+              <p className="mb-3 text-sm text-stone">
+                {matchedRiders} / {totalRiders} riders matched
+              </p>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-sunken">
+                <div
+                  className="h-full rounded-full bg-sage transition-[width] duration-500"
+                  style={{ width: `${matchRate}%` }}
+                ></div>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 4: Unmatched Flight Forms */}
+          <div className="overflow-hidden rounded-lg border border-line bg-card shadow-card">
+            <div className="p-6">
+              <p className="mb-2 text-sm text-stone">Unmatched Flight Forms</p>
+              <p className="mb-2 text-3xl font-semibold tabular-nums text-navy">
+                {unmatchedFlightsCount}
+              </p>
+              <div className="mt-4 space-y-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-ink">
+                    From Date
+                  </label>
+                  <input
+                    type="date"
+                    value={unmatchedDateStart}
+                    onChange={(e) => setUnmatchedDateStart(e.target.value)}
+                    className="w-full rounded border border-line-strong bg-card px-2 py-1.5 text-xs text-ink focus:border-sage focus:outline-none focus:ring-1 focus:ring-sage/30"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-ink">
+                    To Date (optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={unmatchedDateEnd}
+                    onChange={(e) => setUnmatchedDateEnd(e.target.value)}
+                    className="w-full rounded border border-line-strong bg-card px-2 py-1.5 text-xs text-ink focus:border-sage focus:outline-none focus:ring-1 focus:ring-sage/30"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 5: School */}
+          <div className="overflow-hidden rounded-lg border border-line bg-card shadow-card">
+            <div className="p-6">
+              <p className="mb-2 text-sm text-stone">School</p>
+              <p className="text-2xl font-semibold text-navy">
+                {school || 'Not set'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="mb-8 flex flex-wrap justify-center gap-4">
+          <ButtonLink href="/admin/groups" size="lg">
+            View & manage groups
+          </ButtonLink>
+        </div>
+
+        {/* Service Period */}
+        <div className="mb-8 rounded-lg border border-line bg-card shadow-card">
+          <div className="border-b border-line px-6 py-4">
+            <h2 className="text-lg font-semibold text-navy">Service Periods</h2>
+            <p className="mt-1 text-sm text-stone">
+              Create a new service period for students.
+            </p>
+          </div>
+          <div className="p-6">
+            <div className="mb-4 flex flex-wrap items-end gap-4">
+              <button
+                onClick={() => setShowAddServiceModal(true)}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-navy px-4 text-sm font-medium text-white transition-[background-color,transform] duration-150 hover:bg-navy-700 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
+              >
+                Add Service Period
+              </button>
+            </div>
+          </div>
+        </div>
+        <AddServicePeriodModal
+          isOpen={showAddServiceModal}
+          onClose={() => setShowAddServiceModal(false)}
+          onSuccess={() => setShowAddServiceModal(false)}
+        />
+
+        {/* Match no-shows */}
+        <div className="mb-8 rounded-lg border border-line bg-card shadow-card">
+          <div className="border-b border-line px-6 py-4">
+            <h2 className="text-lg font-semibold text-navy">Match No-Shows</h2>
+            <p className="mt-1 text-sm text-stone">
+              View Riders reported as missing and whether they submitted their
+              pickup or delay form.
+            </p>
+          </div>
+          <div className="p-6">
+            <div className="mb-4 flex flex-wrap items-end gap-4">
+              <div className="min-w-[160px]">
+                <label className="mb-1 block text-sm font-medium text-ink">
+                  Match date from
+                </label>
+                <input
+                  type="date"
+                  value={noShowsDateStart}
+                  onChange={(e) => setNoShowsDateStart(e.target.value)}
+                  className="w-full rounded-lg border border-line-strong px-3 py-2 text-ink"
+                />
+              </div>
+              <div className="min-w-[160px]">
+                <label className="mb-1 block text-sm font-medium text-ink">
+                  Match date to (today)
+                </label>
+                <input
+                  type="date"
+                  value={noShowsDateEnd}
+                  max={new Date().toISOString().split('T')[0]}
+                  onChange={(e) => setNoShowsDateEnd(e.target.value)}
+                  className="w-full rounded-lg border border-line-strong px-3 py-2 text-ink"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => void fetchMatchNoShows()}
+                disabled={noShowsLoading}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-navy px-4 text-sm font-medium text-white transition-[background-color,transform] duration-150 hover:bg-navy-700 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
+              >
+                {noShowsLoading ? 'Loading…' : 'Load no-shows'}
+              </button>
+            </div>
+
+            {noShowRows.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-paper">
+                    <tr>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        Rider (reported missing)
+                      </th>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        Group #
+                      </th>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        Ride match date
+                      </th>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        Reported by
+                      </th>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        Reporters / group
+                      </th>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        Submitted ready-for-pickup later
+                      </th>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        Delay / new flight (ChangeLog)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {noShowRows.map((row) => (
+                      <tr key={`${row.rideId}-${row.missingUserId}`}>
+                        <td className="px-4 py-2 font-medium text-ink">
+                          {row.name}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2 text-ink">
+                          {row.rideId}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2 text-ink">
+                          {row.matchDate ? row.matchDate : '-'}
+                        </td>
+                        <td className="max-w-[12rem] px-4 py-2 text-ink">
+                          {row.info.reporterNames.join(', ') || '-'}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2 font-medium tabular-nums text-ink">
+                          {row.rideRosterSize > 0
+                            ? `${row.reporterCount}/${row.rideRosterSize}`
+                            : row.reporterCount}
+                        </td>
+                        <td className="px-4 py-2 text-ink">
+                          {row.info.missingRiderSubmittedReady ? (
+                            <span className="rounded bg-sage-tint px-2 py-0.5 text-sage-strong">
+                              Yes
+                            </span>
+                          ) : (
+                            <span className="rounded bg-sunken px-2 py-0.5 text-ink">
+                              Not yet
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2 text-ink">
+                          {row.info.submittedDelayForRide
+                            ? row.info.hadNewFlightOnDelay
+                              ? 'Delay + new flight in log'
+                              : 'Delay form in log'
+                            : 'No delay in log'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="mt-3 text-xs text-stone">
+                  <strong>Ride match date</strong> = this group’s match date
+                  from <code className="rounded bg-sunken px-1">Matches</code>.
+                  <strong> Reporters / group</strong> = reporters ÷ riders on
+                  the ride. Delay ={' '}
+                  <code className="rounded bg-sunken px-1">ASPC_DELAY</code>.
+                </p>
+              </div>
+            )}
+
+            {noShowRows.length === 0 && !noShowsLoading && (
+              <p className="py-4 text-center text-stone">
+                Choose match dates above, then click &quot;Load no-shows&quot;
+                to view records
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Match Cancellations (Fee Billing) */}
+        <div className="mb-8 rounded-lg border border-line bg-card shadow-card">
+          <div className="border-b border-line px-6 py-4">
+            <h2 className="text-lg font-semibold text-navy">
+              Match Cancellations (Fee Billing)
+            </h2>
+            <p className="mt-1 text-sm text-stone">
+              Billable = riders who were subsidized with a voucher or Connect
+              shuttle. Waived = unsubsidized riders.
+            </p>
+          </div>
+          <div className="p-6">
+            <div className="mb-4 flex flex-wrap items-end gap-4">
+              <div className="min-w-[160px]">
+                <label className="mb-1 block text-sm font-medium text-ink">
+                  From Date
+                </label>
+                <input
+                  type="date"
+                  value={cancellationsDateStart}
+                  onChange={(e) => setCancellationsDateStart(e.target.value)}
+                  className="w-full rounded-lg border border-line-strong px-3 py-2 text-ink"
+                />
+              </div>
+              <div className="min-w-[160px]">
+                <label className="mb-1 block text-sm font-medium text-ink">
+                  To Date
+                </label>
+                <input
+                  type="date"
+                  value={cancellationsDateEnd}
+                  onChange={(e) => setCancellationsDateEnd(e.target.value)}
+                  className="w-full rounded-lg border border-line-strong px-3 py-2 text-ink"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => fetchCancellations(false)}
+                disabled={cancellationsLoading}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-navy px-4 text-sm font-medium text-white transition-[background-color,transform] duration-150 hover:bg-navy-700 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
+              >
+                {cancellationsLoading && cancellationsFetchTarget === 'billable'
+                  ? 'Loading...'
+                  : 'Load billable cancellations'}
+              </button>
+              <button
+                type="button"
+                onClick={() => fetchCancellations(true)}
+                disabled={cancellationsLoading}
+                className="inline-flex h-11 items-center justify-center rounded-md border border-line-strong bg-card px-4 text-sm font-medium text-ink transition-[background-color,transform] duration-150 hover:bg-sunken active:scale-[0.97] disabled:opacity-50"
+              >
+                {cancellationsLoading && cancellationsFetchTarget === 'waived'
+                  ? 'Loading...'
+                  : 'Load waived cancellations'}
+              </button>
+            </div>
+
+            {cancellationsView && cancellations.length > 0 && (
+              <p className="mb-3 text-sm font-medium text-stone">
+                Viewing:{' '}
+                {cancellationsView === 'billable' ? 'Billable' : 'Waived'}{' '}
+                cancellations
+              </p>
+            )}
+
+            {cancellations.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-paper">
+                    <tr>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        Cancelled
+                      </th>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        Rider
+                      </th>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        Match Date/Time
+                      </th>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        Airport
+                      </th>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        After Deadline
+                      </th>
+                      <th className="px-4 py-2 text-left font-medium text-stone">
+                        Before 1hr
+                      </th>
+                      {cancellationsView === 'billable' && (
+                        <th className="px-4 py-2 text-left font-medium text-stone">
+                          Est. Fee
+                        </th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {cancellations.map((c) => {
+                      const fee = estimateCancellationFee({
+                        airport: c.airport,
+                        cancelled_after_deadline: c.cancelled_after_deadline,
+                        cancelled_before_1hr: c.cancelled_before_1hr,
+                        waived: c.waived,
+                      })
+                      return (
+                        <tr key={c.id} className="hover:bg-paper">
+                          <td className="whitespace-nowrap px-4 py-2 text-ink">
+                            {formatDateTime(c.cancelled_at)}
+                          </td>
+                          <td className="px-4 py-2">
+                            <span className="font-medium">
+                              {c.firstname} {c.lastname}
+                            </span>
+                            <br />
+                            <span className="text-xs text-stone">
+                              {c.email}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2 text-ink">
+                            {c.match_date} {c.match_time?.slice(0, 5)}
+                          </td>
+                          <td className="px-4 py-2">{c.airport}</td>
+                          <td className="px-4 py-2">
+                            {c.cancelled_after_deadline ? (
+                              <span className="rounded bg-danger-tint px-2 py-0.5 text-danger">
+                                Yes
+                              </span>
+                            ) : (
+                              <span className="rounded bg-sage-tint px-2 py-0.5 text-sage-strong">
+                                No
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2">
+                            {c.cancelled_before_1hr ? (
+                              <span className="rounded bg-sage-tint px-2 py-0.5 text-sage-strong">
+                                Yes
+                              </span>
+                            ) : (
+                              <span className="rounded bg-danger-tint px-2 py-0.5 text-danger">
+                                No
+                              </span>
+                            )}
+                          </td>
+                          {cancellationsView === 'billable' && (
+                            <td className="whitespace-nowrap px-4 py-2 font-medium">
+                              {formatCancellationFee(fee)}
+                            </td>
+                          )}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+                <div className="mt-3 flex justify-between border-t border-line pt-3 text-sm text-stone">
+                  <span>
+                    {cancellations.length} cancellation
+                    {cancellations.length !== 1 ? 's' : ''}
+                  </span>
+                  <button
+                    onClick={() => {
+                      const csvHeaders =
+                        cancellationsView === 'billable'
+                          ? [
+                              'Cancelled At',
+                              'Name',
+                              'Email',
+                              'Match Date',
+                              'Match Time',
+                              'Airport',
+                              'After Deadline',
+                              'Before 1hr',
+                              'Est. Fee',
+                            ]
+                          : [
+                              'Cancelled At',
+                              'Name',
+                              'Email',
+                              'Match Date',
+                              'Match Time',
+                              'Airport',
+                              'After Deadline',
+                              'Before 1hr',
+                            ]
+                      const csv = [
+                        csvHeaders,
+                        ...cancellations.map((c) => {
+                          const fee = estimateCancellationFee({
+                            airport: c.airport,
+                            cancelled_after_deadline:
+                              c.cancelled_after_deadline,
+                            cancelled_before_1hr: c.cancelled_before_1hr,
+                            waived: c.waived,
+                          })
+                          const row = [
+                            formatDateTime(c.cancelled_at),
+                            `${c.firstname || ''} ${c.lastname || ''}`.trim(),
+                            c.email || '',
+                            c.match_date,
+                            c.match_time?.slice(0, 5) || '',
+                            c.airport,
+                            c.cancelled_after_deadline ? 'Yes' : 'No',
+                            c.cancelled_before_1hr ? 'Yes' : 'No',
+                          ]
+                          if (cancellationsView === 'billable') {
+                            row.push(formatCancellationFee(fee))
+                          }
+                          return row
+                        }),
+                      ]
+                        .map((row) => row.join(','))
+                        .join('\n')
+                      const blob = new Blob([csv], { type: 'text/csv' })
+                      const url = window.URL.createObjectURL(blob)
+                      const a = document.createElement('a')
+                      a.href = url
+                      const viewLabel =
+                        cancellationsView === 'waived' ? 'waived' : 'billable'
+                      a.download = `match-cancellations-${viewLabel}-${cancellationsDateStart}-to-${cancellationsDateEnd}.csv`
+                      a.click()
+                      window.URL.revokeObjectURL(url)
+                    }}
+                    className="font-medium text-navy underline-offset-2 hover:underline"
+                  >
+                    Download CSV
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {cancellations.length === 0 && !cancellationsLoading && (
+              <p className="py-4 text-center text-stone">
+                Choose a date range, then load billable or waived cancellations
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Match Emails Section */}
+        <div className="mb-8 rounded-lg border border-line bg-card shadow-card">
+          <div className="border-b border-line px-6 py-4">
+            <h2 className="text-lg font-semibold text-navy">
+              Send Match Emails
+            </h2>
+          </div>
+
+          <div className="p-6">
+            <p className="mb-4 text-sm text-stone">
+              Emails every verified match that has not been emailed yet. Narrow
+              the recipients by ride date, airport and direction.
+            </p>
+            <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label
+                  htmlFor="service-period"
+                  className="mb-1 block text-sm font-medium"
+                >
+                  Service Period
+                </label>
+                <select
+                  id="service-period"
+                  value={selectedServicePeriod}
+                  onChange={(e) => setSelectedServicePeriod(e.target.value)}
+                  className="w-full rounded-lg border border-line-strong bg-card px-4 py-2 text-ink focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/30"
+                  required
+                >
+                  <option value="">Select a service period</option>
+
+                  {servicePeriods.map((period) => (
+                    <option key={period.id} value={period.id}>
+                      {period.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            {!selectedServicePeriod && (
+              <div className="rounded-lg border border-warning/30 bg-warning-tint p-3 text-sm text-ink">
+                {'Please select a service period'}
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowMatchEmailComposer(true)}
+                disabled={!selectedServicePeriod}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-navy px-5 text-sm font-medium text-white transition-[background-color,transform] duration-150 hover:bg-navy-700 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
+              >
+                Email matched riders
+              </button>
+            </div>
+            {showMatchEmailComposer && (
+              <EmailComposerModal
+                title="Email matched riders"
+                audience={`Matched riders for service period: ${selectedServicePeriod}`}
+                servicePeriodId={selectedServicePeriod}
+                endpoint="/api/admin/send-match-emails"
+                placeholders={[
+                  '{{name}}',
+                  '{{rideDate}}',
+                  '{{rideTime}}',
+                  '{{airport}}',
+                  '{{terminal}}',
+                  '{{flightNumber}}',
+                  '{{groupMembers}}',
+                ]}
+                onClose={() => setShowMatchEmailComposer(false)}
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Unmatched Emails Section */}
+        <div className="mb-8 rounded-lg border border-line bg-card shadow-card">
+          <div className="border-b border-line px-6 py-4">
+            <h2 className="text-lg font-semibold text-navy">
+              Send Unmatched Rider Emails
+            </h2>
+          </div>
+
+          <div className="p-6">
+            <p className="mb-4 text-sm text-stone">
+              Emails riders whose flights in this date range were not matched
+              and have not been emailed yet.
+            </p>
+            <div className="mb-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="unmatched-email-date-start"
+                  className="mb-2 block text-sm font-medium text-ink"
+                >
+                  Flight date from
+                </label>
+                <input
+                  id="unmatched-email-date-start"
+                  type="date"
+                  value={unmatchedEmailDateStart}
+                  onChange={(e) => setUnmatchedEmailDateStart(e.target.value)}
+                  className="w-full rounded-lg border border-line-strong bg-card px-4 py-2 text-ink focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/30"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="unmatched-email-date-end"
+                  className="mb-2 block text-sm font-medium text-ink"
+                >
+                  Flight date to
+                </label>
+                <input
+                  id="unmatched-email-date-end"
+                  type="date"
+                  value={unmatchedEmailDateEnd}
+                  min={unmatchedEmailDateStart || undefined}
+                  onChange={(e) => setUnmatchedEmailDateEnd(e.target.value)}
+                  className="w-full rounded-lg border border-line-strong bg-card px-4 py-2 text-ink focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/30"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowUnmatchedEmailComposer(true)}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-navy px-5 text-sm font-medium text-white transition-[background-color,transform] duration-150 hover:bg-navy-700 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
+              >
+                Email unmatched riders
+              </button>
+            </div>
+            {showUnmatchedEmailComposer && (
+              <EmailComposerModal
+                title="Email unmatched riders"
+                servicePeriodId="unknown"
+                audience={`unmatched riders not yet emailed (flights ${unmatchedEmailDateStart || '?'} to ${unmatchedEmailDateEnd || '?'})`}
+                placeholders={[
+                  '{{name}}',
+                  '{{rideDate}}',
+                  '{{airport}}',
+                  '{{direction}}',
+                ]}
+                endpoint="/api/admin/send-unmatched-emails"
+                filters={{
+                  date_start: unmatchedEmailDateStart,
+                  date_end: unmatchedEmailDateEnd,
+                }}
+                validate={() =>
+                  unmatchedEmailDateStart && unmatchedEmailDateEnd
+                    ? null
+                    : 'Select both flight dates before previewing or sending.'
+                }
+                onClose={() => setShowUnmatchedEmailComposer(false)}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
