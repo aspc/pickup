@@ -6,6 +6,7 @@ const postJsonMock = jest.fn()
 const requestJsonMock = jest.fn()
 const pushMock = jest.fn()
 const createBrowserClientMock = jest.fn()
+global.fetch = jest.fn()
 
 jest.mock('@/utils/api', () => ({
   postJson: (...args: unknown[]) => postJsonMock(...args),
@@ -139,6 +140,15 @@ const createSupabaseMock = (
 describe('AdminDashboard', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    ;(global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          id: 'fall-2026',
+          name: 'Fall 2026',
+        },
+      ],
+    })
     requestJsonMock.mockImplementation((url: string) => {
       if (url.includes('kind=no-shows')) {
         return Promise.resolve({
@@ -235,6 +245,19 @@ describe('AdminDashboard', () => {
     jest.restoreAllMocks()
   })
 
+  const selectServicePeriod = async () => {
+    const select = await screen.findByLabelText('Service Period')
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('option', {
+          name: 'fall-2026',
+        }),
+      ).toBeInTheDocument(),
+    )
+
+    await userEvent.selectOptions(select, 'fall-2026')
+  }
   const renderDashboard = () => {
     const queryLog: Array<QueryState & { terminal: string }> = []
     const supabase = createSupabaseMock((state) => {
@@ -415,7 +438,7 @@ describe('AdminDashboard', () => {
   it('loads and renders the core dashboard metrics', async () => {
     const { supabase } = renderDashboard()
 
-    expect(await screen.findByText('RideLink Dashboard')).toBeInTheDocument()
+    expect(await screen.findByText('Ridelink Dashboard')).toBeInTheDocument()
     expect(requestJsonMock).toHaveBeenCalledWith(
       expect.stringMatching(
         /^\/api\/admin\/dashboard-summary\?unmatchedStart=\d{4}-\d{2}-\d{2}&unmatchedEnd=\d{4}-\d{2}-\d{2}$/,
@@ -432,7 +455,7 @@ describe('AdminDashboard', () => {
   it('links to groups management from the action button', async () => {
     renderDashboard()
 
-    await screen.findByText('RideLink Dashboard')
+    await screen.findByText('Ridelink Dashboard')
     const groupsLink = screen.getByRole('link', {
       name: /View & Manage Groups/i,
     })
@@ -440,11 +463,22 @@ describe('AdminDashboard', () => {
     expect(groupsLink).toHaveAttribute('href', '/admin/groups')
   })
 
-  const openComposer = async (name: string) => {
+  const openMatchedComposer = async () => {
     renderDashboard()
-    await screen.findByText('RideLink Dashboard')
-    await userEvent.click(screen.getByRole('button', { name }))
-    return screen.findByRole('dialog', { name })
+
+    await screen.findByText('Ridelink Dashboard')
+
+    await selectServicePeriod()
+
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Email matched riders',
+      }),
+    )
+
+    return screen.findByRole('dialog', {
+      name: 'Email matched riders',
+    })
   }
 
   const writeEmail = async () => {
@@ -459,7 +493,7 @@ describe('AdminDashboard', () => {
   }
 
   it('previews a custom match email and keeps the draft afterwards', async () => {
-    await openComposer('Email matched riders')
+    await openMatchedComposer()
     await writeEmail()
 
     await userEvent.click(screen.getByRole('button', { name: 'Preview Email' }))
@@ -469,6 +503,7 @@ describe('AdminDashboard', () => {
         '/api/admin/send-match-emails',
         expect.objectContaining({
           dry_run: true,
+          serviceperiodID: 'fall-2026',
           custom_subject: 'Test Subject',
           custom_body: 'Hello world',
         }),
@@ -490,52 +525,67 @@ describe('AdminDashboard', () => {
     )
   })
 
-  it('sends match emails for real after confirmation, with the recipient filters', async () => {
+  it('sends match emails for the selected service period', async () => {
     postJsonMock.mockResolvedValueOnce({
       success: true,
       sent: 2,
       failed: 0,
       total: 2,
     })
-    renderDashboard()
-    await screen.findByText('RideLink Dashboard')
 
-    await userEvent.selectOptions(screen.getByLabelText('Airport'), 'ONT')
-    await userEvent.selectOptions(
-      screen.getByLabelText('Direction'),
-      'From the airport',
-    )
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Email matched riders' }),
-    )
+    await openMatchedComposer()
+
     await writeEmail()
-    await userEvent.click(screen.getByRole('button', { name: 'Send Email' }))
 
-    expect(window.confirm).toHaveBeenCalledWith(
-      expect.stringContaining('from ONT'),
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Send Email',
+      }),
     )
+
     await waitFor(() =>
       expect(postJsonMock).toHaveBeenCalledWith(
         '/api/admin/send-match-emails',
         expect.objectContaining({
           dry_run: false,
-          airport: 'ONT',
-          direction: 'FROM',
+          serviceperiodID: 'fall-2026',
           custom_subject: 'Test Subject',
           custom_body: 'Hello world',
         }),
       ),
     )
+    screen.debug()
     expect(await screen.findByText('Sent 2 of 2 emails')).toBeInTheDocument()
   })
 
   it('does not send when the confirmation is declined', async () => {
     jest.mocked(window.confirm).mockReturnValueOnce(false)
-    await openComposer('Email matched riders')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Send Email' }))
+    await openMatchedComposer()
+
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Send Email',
+      }),
+    )
 
     expect(postJsonMock).not.toHaveBeenCalled()
+  })
+
+  it('requires a service period before emailing matched riders', async () => {
+    renderDashboard()
+
+    await screen.findByText('Ridelink Dashboard')
+
+    expect(
+      screen.getByRole('button', {
+        name: 'Email matched riders',
+      }),
+    ).toBeDisabled()
+
+    expect(
+      screen.getByText('Please select a service period'),
+    ).toBeInTheDocument()
   })
 
   it('sends custom unmatched emails for the selected flight dates', async () => {
@@ -546,7 +596,7 @@ describe('AdminDashboard', () => {
       total: 1,
     })
     renderDashboard()
-    await screen.findByText('RideLink Dashboard')
+    await screen.findByText('Ridelink Dashboard')
 
     await userEvent.type(screen.getByLabelText('Flight date to'), '2026-11-30')
     await userEvent.click(
@@ -570,11 +620,24 @@ describe('AdminDashboard', () => {
   })
 
   it('blocks unmatched email preview until both dates are selected', async () => {
-    await openComposer('Email unmatched riders')
+    renderDashboard()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Preview Email' }))
+    await screen.findByText('Ridelink Dashboard')
+
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Email unmatched riders',
+      }),
+    )
+
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Preview Email',
+      }),
+    )
 
     expect(postJsonMock).not.toHaveBeenCalled()
+
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Select both flight dates',
     )
@@ -600,7 +663,7 @@ describe('AdminDashboard', () => {
 
     renderDashboard()
 
-    await screen.findByText('RideLink Dashboard')
+    await screen.findByText('Ridelink Dashboard')
     await userEvent.click(
       screen.getByRole('button', { name: /Load no-shows/i }),
     )
@@ -618,7 +681,7 @@ describe('AdminDashboard', () => {
   it('loads and renders billable cancellation rows on demand', async () => {
     renderDashboard()
 
-    await screen.findByText('RideLink Dashboard')
+    await screen.findByText('Ridelink Dashboard')
     await userEvent.click(
       screen.getByRole('button', { name: /Load billable cancellations/i }),
     )
@@ -638,7 +701,7 @@ describe('AdminDashboard', () => {
   it('loads and renders waived cancellation rows on demand', async () => {
     renderDashboard()
 
-    await screen.findByText('RideLink Dashboard')
+    await screen.findByText('Ridelink Dashboard')
     await userEvent.click(
       screen.getByRole('button', { name: /Load waived cancellations/i }),
     )
