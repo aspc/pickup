@@ -10,7 +10,32 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: '12.2.12 (cd3cf9e)'
+    PostgrestVersion: '12.2.12'
+  }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
   }
   public: {
     Tables: {
@@ -210,8 +235,8 @@ export type Database = {
           max_dropoff: number | null
           max_price: number | null
           opt_in: boolean | null
-          phone_works_in_us: string | null
           original_unmatched: boolean | null
+          phone_works_in_us: string | null
           terminal: string | null
           to_airport: boolean | null
           unmatched_email_sent: boolean | null
@@ -242,8 +267,8 @@ export type Database = {
           max_dropoff?: number | null
           max_price?: number | null
           opt_in?: boolean | null
-          phone_works_in_us?: string | null
           original_unmatched?: boolean | null
+          phone_works_in_us?: string | null
           terminal?: string | null
           to_airport?: boolean | null
           unmatched_email_sent?: boolean | null
@@ -274,8 +299,8 @@ export type Database = {
           max_dropoff?: number | null
           max_price?: number | null
           opt_in?: boolean | null
-          phone_works_in_us?: string | null
           original_unmatched?: boolean | null
+          phone_works_in_us?: string | null
           terminal?: string | null
           to_airport?: boolean | null
           unmatched_email_sent?: boolean | null
@@ -579,6 +604,39 @@ export type Database = {
           ride_type?: string | null
           subsidized?: boolean | null
           voucher?: string | null
+        }
+        Relationships: []
+      }
+      ServicePeriod: {
+        Row: {
+          coverage_end: string | null
+          coverage_start: string | null
+          created_at: string | null
+          deadline: string | null
+          id: string
+          inbound: boolean | null
+          name: string | null
+          outbound: boolean | null
+        }
+        Insert: {
+          coverage_end?: string | null
+          coverage_start?: string | null
+          created_at?: string | null
+          deadline?: string | null
+          id: string
+          inbound?: boolean | null
+          name?: string | null
+          outbound?: boolean | null
+        }
+        Update: {
+          coverage_end?: string | null
+          coverage_start?: string | null
+          created_at?: string | null
+          deadline?: string | null
+          id?: string
+          inbound?: boolean | null
+          name?: string | null
+          outbound?: boolean | null
         }
         Relationships: []
       }
@@ -1023,6 +1081,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {},
   },

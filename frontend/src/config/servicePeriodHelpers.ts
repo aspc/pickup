@@ -1,9 +1,8 @@
+import { type DateRange, type TripDirection } from '@/config/servicePeriods'
 import {
-  SERVICE_PERIODS,
-  type DateRange,
+  getServicePeriods,
   type ServicePeriod,
-  type TripDirection,
-} from '@/config/servicePeriods'
+} from '@/lib/server/getServicePeriods'
 
 function parseCalendarDate(date: string): Date {
   const [year, month, day] = date.split('-').map(Number)
@@ -37,23 +36,29 @@ function expandDateRangeToMMDD(range: DateRange): string[] {
   return dates
 }
 
-export function getDerivedCoveredDates(): {
+export async function getDerivedCoveredDates(): Promise<{
   outbound: string[]
   inbound: string[]
-} {
+}> {
+  const periods = await getServicePeriods()
+
   const outbound = new Set<string>()
   const inbound = new Set<string>()
 
-  for (const period of SERVICE_PERIODS) {
-    if (period.subsidized.outbound) {
-      for (const date of expandDateRangeToMMDD(period.subsidized.outbound)) {
-        outbound.add(date)
-      }
+  for (const period of periods) {
+    const range = {
+      start: period.coverage_start,
+      end: period.coverage_end,
     }
-    if (period.subsidized.inbound) {
-      for (const date of expandDateRangeToMMDD(period.subsidized.inbound)) {
-        inbound.add(date)
-      }
+
+    const dates = expandDateRangeToMMDD(range)
+
+    if (period.outbound) {
+      dates.forEach((date) => outbound.add(date))
+    }
+
+    if (period.inbound) {
+      dates.forEach((date) => inbound.add(date))
     }
   }
 
@@ -63,18 +68,31 @@ export function getDerivedCoveredDates(): {
   }
 }
 
-export function isDateCovered(date: string, toAirport: boolean): boolean {
-  // Subsidy eligibility is tied to the configured service period year. The
-  // derived MM-DD lists remain available for legacy year-agnostic consumers.
-  return isDirectionAllowedForDate(date, toAirport)
+export async function isDateCovered(
+  date: string,
+  toAirport: boolean,
+): Promise<boolean> {
+  // Subsidy eligibility is tied to the configured service period year.
+  // The derived MM-DD lists remain available for legacy year-agnostic consumers.
+
+  return await isDirectionAllowedForDate(date, toAirport)
 }
 
-function getPeriodForBufferedDate(date: string): ServicePeriod | undefined {
+export async function getPeriodForDate(
+  date: string,
+): Promise<ServicePeriod | undefined> {
   if (!date) {
     return undefined
   }
 
-  return SERVICE_PERIODS.find((period) => isDateInRange(date, period.buffered))
+  const periods = await getServicePeriods()
+
+  return periods.find((period: ServicePeriod) =>
+    isDateInRange(date, {
+      start: period.coverage_start,
+      end: period.coverage_end,
+    }),
+  )
 }
 
 function getAllowedDirectionsForPeriodAndDate(
@@ -83,31 +101,38 @@ function getAllowedDirectionsForPeriodAndDate(
 ): TripDirection[] {
   const directions: TripDirection[] = []
 
-  if (
-    period.allowedDirections.includes('outbound') &&
-    isDateInRange(date, period.subsidized.outbound)
-  ) {
+  const isCovered = isDateInRange(date, {
+    start: period.coverage_start,
+    end: period.coverage_end,
+  })
+
+  if (!isCovered) {
+    return directions
+  }
+
+  if (period.outbound) {
     directions.push('outbound')
   }
 
-  if (
-    period.allowedDirections.includes('inbound') &&
-    isDateInRange(date, period.subsidized.inbound)
-  ) {
+  if (period.inbound) {
     directions.push('inbound')
   }
 
   return directions
 }
 
-export function getAllowedDirectionsForDate(date: string): TripDirection[] {
+export async function getAllowedDirectionsForDate(
+  date: string,
+): Promise<TripDirection[]> {
   if (!date) {
     return []
   }
 
+  const periods = await getServicePeriods()
+
   const directions = new Set<TripDirection>()
 
-  for (const period of SERVICE_PERIODS) {
+  for (const period of periods) {
     for (const direction of getAllowedDirectionsForPeriodAndDate(
       date,
       period,
@@ -121,34 +146,38 @@ export function getAllowedDirectionsForDate(date: string): TripDirection[] {
   ) as TripDirection[]
 }
 
-export function isDirectionAllowedForDate(
+export async function isDirectionAllowedForDate(
   date: string,
   toAirport: boolean,
-): boolean {
+): Promise<boolean> {
   const direction: TripDirection = toAirport ? 'outbound' : 'inbound'
-  return getAllowedDirectionsForDate(date).includes(direction)
+
+  const allowedDirections = await getAllowedDirectionsForDate(date)
+
+  return allowedDirections.includes(direction)
 }
 
-export function isInSubsidizedWindow(
+export async function isInSubsidizedWindow(
   date: string,
   toAirport: boolean,
-): boolean {
+): Promise<boolean> {
   return isDateCovered(date, toAirport)
 }
 
-export function isFlightPastDeadline(
+export async function isFlightPastDeadline(
   flightDate: string,
   now: Date = new Date(),
-): {
+): Promise<{
   isPastDeadline: boolean
   periodName?: string
   deadline?: Date
-} {
+}> {
   if (!flightDate) {
     return { isPastDeadline: false }
   }
 
-  const period = getPeriodForBufferedDate(flightDate)
+  const period = await getPeriodForDate(flightDate)
+
   if (!period) {
     return { isPastDeadline: false }
   }
@@ -203,20 +232,20 @@ function formatShortDateRange(range: DateRange): string {
   return `${startMonth} ${startDay}-${endMonth} ${endDay}`
 }
 
-export function formatSubsidizedWindowsForDisplay(
+export function formatCoverageWindowForDisplay(
   period: ServicePeriod,
 ): string[] {
-  const lines: string[] = []
+  const directions = [
+    period.outbound && 'Outbound',
+    period.inbound && 'Inbound',
+  ]
+    .filter(Boolean)
+    .join(', ')
 
-  if (period.subsidized.outbound) {
-    lines.push(
-      `Departures: ${formatShortDateRange(period.subsidized.outbound)}`,
-    )
-  }
-
-  if (period.subsidized.inbound) {
-    lines.push(`Returns: ${formatShortDateRange(period.subsidized.inbound)}`)
-  }
-
-  return lines
+  return [
+    `${directions}: ${formatShortDateRange({
+      start: period.coverage_start,
+      end: period.coverage_end,
+    })}`,
+  ]
 }
