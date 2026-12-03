@@ -2,7 +2,7 @@
 
 import type { ServicePeriod, TripDirection } from '@/types/servicePeriod'
 
-export interface DateRange {
+interface DateRange {
   start: string
   end: string
 }
@@ -12,7 +12,7 @@ function parseCalendarDate(date: string): Date {
   return new Date(year, month - 1, day)
 }
 
-export function isDateInRange(
+function isDateInRange(
   date: string,
   range: {
     start: string

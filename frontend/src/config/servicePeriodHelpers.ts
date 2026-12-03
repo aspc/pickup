@@ -78,7 +78,7 @@ export async function isDateCovered(
   return await isDirectionAllowedForDate(date, toAirport)
 }
 
-export async function getPeriodForDate(
+async function getPeriodForDate(
   date: string,
 ): Promise<ServicePeriod | undefined> {
   if (!date) {
@@ -155,13 +155,6 @@ export async function isDirectionAllowedForDate(
   const allowedDirections = await getAllowedDirectionsForDate(date)
 
   return allowedDirections.includes(direction)
-}
-
-export async function isInSubsidizedWindow(
-  date: string,
-  toAirport: boolean,
-): Promise<boolean> {
-  return isDateCovered(date, toAirport)
 }
 
 export async function isFlightPastDeadline(
