@@ -1,6 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { requireServiceRole } from '../_shared/auth.ts'
+import { adminKey, requireSecretKey } from '../_shared/auth.ts'
 import { escapeHtml, plainTextToHtml } from '../_shared/html.ts'
 
 const corsHeaders = {
@@ -236,13 +236,13 @@ serve(async (req) => {
     })
   }
 
-  const unauthorized = requireServiceRole(req, corsHeaders)
+  const unauthorized = requireSecretKey(req, corsHeaders)
   if (unauthorized) return unauthorized
 
   try {
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+      adminKey(),
     )
 
     const {

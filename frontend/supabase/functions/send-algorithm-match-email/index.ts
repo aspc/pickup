@@ -1,6 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { requireServiceRole } from '../_shared/auth.ts'
+import { adminKey, requireSecretKey } from '../_shared/auth.ts'
 import { escapeHtml } from '../_shared/html.ts'
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -25,13 +25,13 @@ serve(async (req) => {
     })
   }
   // Called by the Matches triggers (handle_algorithm_match_created) with app.secrets.edge_auth
-  const unauthorized = requireServiceRole(req, corsHeaders)
+  const unauthorized = requireSecretKey(req, corsHeaders)
   if (unauthorized) return unauthorized
 
   try {
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+      adminKey(),
     )
     const { user_id, ride_id, flight_id } = await req.json()
     // Get user details

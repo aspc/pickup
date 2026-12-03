@@ -12,6 +12,8 @@ const customJestConfig = {
     '^@/(.*)$': '<rootDir>/src/$1',
   },
   testEnvironment: 'jsdom',
+  // Edge functions run on Deno and are tested with `pnpm test:edge`.
+  testPathIgnorePatterns: ['<rootDir>/supabase/functions/'],
   transform: {
     '^.+\\.(t|j)sx?$': '@swc/jest',
   },

@@ -52,8 +52,8 @@ Both files are gitignored. Get the values from the Supabase dashboard (**Project
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon key>
-SUPABASE_SECRET_KEY=<service role key>      # server only, never NEXT_PUBLIC_
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable key, sb_publishable_...>
+SUPABASE_SECRET_KEY=<secret key, sb_secret_...>      # server only, never NEXT_PUBLIC_
 
 # Your own Google OAuth client for local sign-in (step 5)
 SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID=
@@ -66,11 +66,11 @@ NEXT_PUBLIC_ENABLE_MATCH_REQUESTS=false
 
 ```bash
 SUPABASE_URL=https://<project-ref>.supabase.co
-SUPABASE_SECRET_KEY=<service role key>
+SUPABASE_SECRET_KEY=<secret key, sb_secret_...>
 ```
 
 > [!CAUTION]
-> The service role key bypasses all database security. Never commit it or paste it into chats or issues.
+> The secret key bypasses all database security. Never commit it or paste it into chats or issues.
 
 ### 4. Pull the database schema
 

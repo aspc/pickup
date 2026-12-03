@@ -5,7 +5,7 @@ Quick path from clone to a safe first change.
 ## Prerequisites
 
 - Node 20+, **pnpm** 9.15+ (`corepack use pnpm@9.15.2`)
-- Supabase project access (URL, anon key, service role secret)
+- Supabase project access (URL, publishable key, secret key)
 - Google OAuth configured in Supabase (for local sign-in)
 - Netlify access if you need to check production env vars or deploy settings
 
@@ -19,8 +19,8 @@ Create `.env.local` (minimum):
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://<project>.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
-SUPABASE_SECRET_KEY=<service-role-key>   # server only; never expose
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable-key>
+SUPABASE_SECRET_KEY=<secret-key>   # server only; never expose
 ```
 
 Optional:

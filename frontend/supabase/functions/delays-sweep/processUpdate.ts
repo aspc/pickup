@@ -1,11 +1,9 @@
 // supabase/functions/delays-sweep/processUpdate.ts
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { adminKey } from '../_shared/auth.ts'
 import { escapeHtml } from '../_shared/html.ts'
 import { pacificDateTime, pacificToday } from '../_shared/time.ts'
-const supabase = createClient(
-  Deno.env.get('SUPABASE_URL') ?? '',
-  Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
-)
+const supabase = createClient(Deno.env.get('SUPABASE_URL') ?? '', adminKey())
 
 export type FlightUpdate = {
   airline_iata: string

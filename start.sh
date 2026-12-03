@@ -110,23 +110,23 @@ start_local_db() {
 
 # Exports the local stack's URL and keys under the names each app expects.
 export_local_credentials() {
-  local status api_url anon_key service_key attempt
+  local status api_url publishable_key secret_key attempt
   # Right after Docker Desktop starts, containers auto-restart and status fails
   # until they are healthy, so give the stack a moment before giving up.
   for attempt in $(seq 1 15); do
     status="$(supabase_cli status -o env 2>/dev/null || true)"
     api_url="$(env_value <(printf '%s\n' "$status") API_URL)"
-    anon_key="$(env_value <(printf '%s\n' "$status") ANON_KEY)"
-    service_key="$(env_value <(printf '%s\n' "$status") SERVICE_ROLE_KEY)"
-    [[ -n "$api_url" && -n "$anon_key" && -n "$service_key" ]] && break
+    publishable_key="$(env_value <(printf '%s\n' "$status") PUBLISHABLE_KEY)"
+    secret_key="$(env_value <(printf '%s\n' "$status") SECRET_KEY)"
+    [[ -n "$api_url" && -n "$publishable_key" && -n "$secret_key" ]] && break
     [[ "$attempt" -lt 15 ]] && sleep 2
   done
-  [[ -n "$api_url" && -n "$anon_key" && -n "$service_key" ]] || die "Could not read local Supabase credentials. Run ./start.sh db:status to see which service is down, or ./start.sh db:stop and retry."
+  [[ -n "$api_url" && -n "$publishable_key" && -n "$secret_key" ]] || die "Could not read local Supabase credentials. Run ./start.sh db:status to see which service is down, or ./start.sh db:stop and retry."
 
   # Process env takes precedence over frontend/.env and ML/.env, so production values there are ignored.
   export NEXT_PUBLIC_SUPABASE_URL="$api_url"
-  export NEXT_PUBLIC_SUPABASE_ANON_KEY="$anon_key"
-  export SUPABASE_SECRET_KEY="$service_key"
+  export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$publishable_key"
+  export SUPABASE_SECRET_KEY="$secret_key"
   export SUPABASE_URL="$api_url"
 }
 
@@ -154,7 +154,7 @@ cmd_prod() {
   printf '\033[1;31mYou are about to run against PRODUCTION data at %s.\033[0m\n' "$url"
   read -r -p "Type 'prod' to continue: " answer
   [[ "$answer" == "prod" ]] || die "Aborted."
-  unset NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY SUPABASE_SECRET_KEY
+  unset NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY SUPABASE_SECRET_KEY
   cd "$FRONTEND" && exec pnpm dev
 }
 

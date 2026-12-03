@@ -1,11 +1,11 @@
 // supabase/functions/delays-sweep/index.ts
-// Run by the delays-sweep-20 cron job, which must send the service role key.
-import { requireServiceRole } from '../_shared/auth.ts'
+// Run by the delays-sweep-20 cron job, which must send a secret API key (sb_secret_...).
+import { requireSecretKey } from '../_shared/auth.ts'
 import { type FlightUpdate, processUpdate } from './processUpdate.ts'
 // flip this flag to true locally to simulate delays/cancellations
 // const TEST_MODE = true;
 Deno.serve(async (req) => {
-  const unauthorized = requireServiceRole(req)
+  const unauthorized = requireSecretKey(req)
   if (unauthorized) return unauthorized
 
   const airports = ['LAX', 'ONT']

@@ -6,7 +6,7 @@ import { createServiceRoleClient } from '@/lib/server/serviceRole'
 
 /**
  * Invokes an internal edge function with the service role key and relays its JSON response.
- * The edge functions reject the public anon key, so callers must authorize the user first.
+ * The edge functions reject the public publishable key, so callers must authorize the user first.
  */
 export async function relayEdgeFunction(name: string, body: unknown) {
   const { data, error } = await createServiceRoleClient().functions.invoke(

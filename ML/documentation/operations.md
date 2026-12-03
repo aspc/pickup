@@ -27,7 +27,7 @@ Create `.env` at the repo root:
 
 ```bash
 SUPABASE_URL=https://your-project.supabase.co
-SUPABASE_SECRET_KEY=your_service_role_or_secret_key
+SUPABASE_SECRET_KEY=your_secret_key
 ```
 
 `main.py` loads `.env` via `python-dotenv` when you run from `Algorithm/`.

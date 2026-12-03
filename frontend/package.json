@@ -26,6 +26,7 @@
     "prepare": "cd .. && husky install frontend/.husky || true",
     "test": "jest",
     "test:ci": "jest --ci",
+    "test:edge": "deno test --allow-env supabase/functions",
     "test:database-contract": "jest --ci --runInBand src/lib/server/databaseContract.test.ts",
     "audit:security": "pnpm audit --audit-level high",
     "analyze": "ANALYZE=true pnpm build",

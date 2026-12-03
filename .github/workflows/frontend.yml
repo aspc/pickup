@@ -101,6 +101,14 @@ jobs:
       - name: Run tests
         run: pnpm test:ci --passWithNoTests
 
+      - name: Install Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Run edge function tests
+        run: pnpm test:edge
+
   database-compatibility:
     name: Database Contract (Static)
     runs-on: ubuntu-latest
@@ -156,4 +164,4 @@ jobs:
         run: pnpm build
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://ci-build.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-build-placeholder
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-build-placeholder
