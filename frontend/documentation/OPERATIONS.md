@@ -66,3 +66,15 @@ You can change the edge functions to only send emails when the matches are manua
 Supabase Dashboard → **Integrations** → **Cron** → enable job **`delays-sweep-20`**.
 
 [Cron jobs](https://supabase.com/dashboard/project/zgunhxopkgbksfoxthpn/integrations/cron/jobs)
+
+The job must send the same `Authorization` header as the database triggers, or `delays-sweep` answers 401 on every run. Its command reads the header from `app.secrets`, so rotating the secret key only needs the `edge_auth` row updated:
+
+```sql
+select net.http_post(
+  url := 'https://zgunhxopkgbksfoxthpn.supabase.co/functions/v1/delays-sweep',
+  headers := jsonb_build_object(
+    'Authorization', (select value from app.secrets where name = 'edge_auth')
+  ),
+  timeout_milliseconds := 5000
+);
+```

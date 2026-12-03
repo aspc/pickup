@@ -16,11 +16,13 @@ Source of truth: [`supabase/functions/`](../supabase/functions). Change them her
 | `send-algorithm-match-email`   | `on_algorithm_match_created` / `is_verified_match_trigger` triggers (both **disabled** in production) | Per-rider match email                                                                                                                                    |
 | `delays-sweep`                 | `delays-sweep-20` cron job                                                                            | Polls AirLabs and emails a ride group when a member's flight is delayed or cancelled                                                                     |
 
-**Auth:** every function requires the **service role key** as `Authorization: Bearer <key>` ([`_shared/auth.ts`](../supabase/functions/_shared/auth.ts)) and returns 401 otherwise. The anon key is public, so it must never be enough to send email. Callers:
+**Auth:** every function requires one of the project's **secret API keys** (`sb_secret_...`), sent as `Authorization: Bearer <key>` or in the `apikey` header ([`_shared/auth.ts`](../supabase/functions/_shared/auth.ts)), and returns 401 otherwise. Supabase injects the current secret keys into every function as `SUPABASE_SECRET_KEYS`, so creating or deleting a key in the dashboard needs no redeploy. The functions also use that key for their own database access (the key named `default`, otherwise the first one). The publishable key is public, so it must never be enough to send email, and the legacy `service_role` JWT is never accepted. Callers:
 
 - Admin API routes check the admin role, then call the function through `relayEdgeFunction` (`src/lib/server/edgeFunctions.ts`) with `SUPABASE_SECRET_KEY`.
-- Triggers send `app.secrets.edge_auth`, which must be `Bearer <service role key>`.
-- The cron job must send the same header. `delays-sweep` has `verify_jwt = false` at the gateway (`config.toml`), so the in-code check is its only protection.
+- Triggers send `app.secrets.edge_auth`, which must be `Bearer <secret key>`.
+- The cron job must send the same header.
+
+Secret keys are not JWTs, so every function has `verify_jwt = false` at the gateway (`config.toml`); the in-code check is their only protection.
 
 **Custom emails** are plain text: HTML is escaped and line breaks are kept. Placeholders such as `{{name}}` are filled in per recipient (the composer in the admin dashboard lists them).
 
@@ -34,7 +36,7 @@ Email **content rules** (variants: subsidized × direction) are described in [BA
 pnpm exec supabase functions deploy <name> --project-ref <project-ref>
 ```
 
-Deploying `delays-sweep` picks up `verify_jwt = false` from `config.toml`.
+Deploys pick up `verify_jwt = false` from `config.toml`.
 
 ## Postgres RPCs used by the app
 
@@ -126,10 +128,10 @@ If production already has equivalent definitions, diff before applying to avoid 
 
 ## Environment variables (Supabase-related)
 
-| Variable                        | Exposure        | Use                                                              |
-| ------------------------------- | --------------- | ---------------------------------------------------------------- |
-| `NEXT_PUBLIC_SUPABASE_URL`      | Public          | Client + server                                                  |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public          | Client + server session; edge invoke from admin routes           |
-| `SUPABASE_SECRET_KEY`           | **Server only** | Service role client for admin commands and selected student APIs |
+| Variable                               | Exposure        | Use                                                                                            |
+| -------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`             | Public          | Client + server                                                                                |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public          | Client + server session (`sb_publishable_...`)                                                 |
+| `SUPABASE_SECRET_KEY`                  | **Server only** | Secret key (`sb_secret_...`) for admin commands, selected student APIs and edge function calls |
 
-Never prefix the service role key with `NEXT_PUBLIC_`.
+Never prefix the secret key with `NEXT_PUBLIC_`.

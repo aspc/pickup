@@ -1,14 +1,13 @@
 // Supabase Edge Function: send-unmatched-emails-batch
-// Called by /api/admin/send-unmatched-emails with the service role key.
+// Called by /api/admin/send-unmatched-emails with a secret API key.
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { requireServiceRole } from '../_shared/auth.ts'
+import { adminKey, requireSecretKey } from '../_shared/auth.ts'
 import { escapeHtml, plainTextToHtml } from '../_shared/html.ts'
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')!
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 
 interface UnmatchedFlight {
   flight_id: number
@@ -178,7 +177,7 @@ serve(async (req) => {
     })
   }
 
-  const unauthorized = requireServiceRole(req, {
+  const unauthorized = requireSecretKey(req, {
     'Access-Control-Allow-Origin': '*',
   })
   if (unauthorized) return unauthorized
@@ -200,8 +199,8 @@ serve(async (req) => {
       )
     }
 
-    // Create Supabase client with service role key
-    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+    // Create Supabase client with the secret API key
+    const supabase = createClient(SUPABASE_URL, adminKey())
 
     // Fetch flights in date range that haven't been emailed yet
     // Unmatched = NOT in Matches table (source of truth), not matched=false
