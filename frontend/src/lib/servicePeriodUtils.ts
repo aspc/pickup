@@ -22,7 +22,7 @@ function isDateInRange(
   return date >= range.start && date <= range.end
 }
 
-export function getPeriodForDate(
+function getPeriodForDate(
   date: string,
   periods: ServicePeriod[],
 ): ServicePeriod | undefined {
