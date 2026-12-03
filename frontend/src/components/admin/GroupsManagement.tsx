@@ -66,12 +66,42 @@ import {
   validateTimeCompatibility,
 } from './groups-management/utils'
 import UnmatchedRidersPanel from './groups-management/UnmatchedRidersPanel'
+import { ServicePeriod } from '@/types/servicePeriod'
 
 export default function GroupsManagement() {
   const supabase = useMemo(() => createBrowserClient(), [])
   const { user } = useAuth()
-  const { computeGroupSubsidized } = useSubsidyLogic()
   const [, setAdminScope] = useState<string | null>(null)
+
+  //Load service period
+  const [servicePeriods, setServicePeriods] = useState<ServicePeriod[]>([])
+  const [servicePeriodsLoading, setServicePeriodsLoading] = useState(true)
+
+  useEffect(() => {
+    async function loadServicePeriods() {
+      try {
+        const response = await fetch('/api/service-periods')
+
+        if (!response.ok) {
+          throw new Error('Failed to load service periods')
+        }
+
+        const periods: ServicePeriod[] = await response.json()
+
+        setServicePeriods(periods)
+      } catch (error) {
+        console.error('Failed to load service periods', error)
+      } finally {
+        setServicePeriodsLoading(false)
+      }
+    }
+
+    loadServicePeriods()
+  }, [])
+
+  //Determin whether a group can be subsidized
+  const { computeGroupSubsidized } = useSubsidyLogic(servicePeriods)
+
   const [activeTab, setActiveTab] = useState<'matched' | 'unmatched'>('matched')
   const [selectedAirports, setSelectedAirports] = useState<string[]>([])
   const [filterDirectionTo, setFilterDirectionTo] = useState<boolean>(true)
@@ -2688,6 +2718,14 @@ export default function GroupsManagement() {
       )
       setTimeout(() => setErrorMessage(null), 5000)
     }
+  }
+
+  if (servicePeriodsLoading) {
+    return (
+      <div className="flex items-center justify-center p-6 text-sm text-stone">
+        Loading service periods...
+      </div>
+    )
   }
 
   return (

@@ -2,6 +2,9 @@
  * Flight validation utilities for separate airline code and flight number inputs
  */
 
+import { ServicePeriod } from '@/types/servicePeriod'
+import { isFlightPastDeadline } from '@/lib/servicePeriodUtils'
+
 export interface AirlineCodeValidationResult {
   isValid: boolean
   errorMessage?: string
@@ -112,27 +115,16 @@ export function validateFlightNumber(
   }
 }
 
-import { isFlightPastDeadline as isFlightPastDeadlineFromPeriods } from '@/config/servicePeriodHelpers'
-
-/**
- * Check if a flight date is past its deadline for requests
- * @param flightDate - Flight date in YYYY-MM-DD format
- * @returns Object with isPastDeadline boolean and optional deadline info
- */
-export function isFlightPastDeadline(flightDate: string): {
-  isPastDeadline: boolean
-  periodName?: string
-  deadline?: Date
-} {
-  return isFlightPastDeadlineFromPeriods(flightDate)
-}
-
 /**
  * Check if any flight in a list can still be edited based on its deadline
  * @param flightDate - Flight date in YYYY-MM-DD format
  * @returns true if the flight can still be edited
  */
-export function canEditFlight(flightDate: string): boolean {
-  const result = isFlightPastDeadline(flightDate)
+export function canEditFlight(
+  flightDate: string,
+  periods: ServicePeriod[],
+): boolean {
+  const result = isFlightPastDeadline(flightDate, periods)
+
   return !result.isPastDeadline
 }
