@@ -1,6 +1,10 @@
 /** @jest-environment node */
 
 jest.mock('server-only', () => ({}))
+jest.mock('react', () => ({
+  ...jest.requireActual('react'),
+  cache: (fn: any) => fn,
+}))
 
 import {
   createOwnFlight,

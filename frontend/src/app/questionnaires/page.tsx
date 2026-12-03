@@ -21,6 +21,7 @@ import {
   type MatchingStatus,
 } from '@/utils/matchingStatus'
 import { validateUserProfile } from '@/utils/profileValidation'
+import { ServicePeriod } from '@/types/servicePeriod'
 
 interface MatchForm {
   flight_id: string
@@ -44,6 +45,30 @@ export default function Questionnaires() {
   const [modalFlightId, setModalFlightId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [profileBannerDismissed, setProfileBannerDismissed] = useState(false)
+  const [servicePeriods, setServicePeriods] = useState<ServicePeriod[]>([])
+  const [servicePeriodsLoading, setServicePeriodsLoading] = useState(true)
+
+  useEffect(() => {
+    async function loadServicePeriods() {
+      try {
+        const response = await fetch('/api/service-periods')
+
+        if (!response.ok) {
+          throw new Error('Failed to load service periods')
+        }
+
+        const periods: ServicePeriod[] = await response.json()
+
+        setServicePeriods(periods)
+      } catch (error) {
+        console.error('Failed to load service periods', error)
+      } finally {
+        setServicePeriodsLoading(false)
+      }
+    }
+
+    loadServicePeriods()
+  }, [])
 
   // Function to convert 24-hour time to 12-hour format with AM/PM
   const formatTime12Hour = (time24: string): string => {
@@ -170,7 +195,7 @@ export default function Questionnaires() {
     )
   }
 
-  if (loading || authLoading)
+  if (loading || authLoading || servicePeriodsLoading)
     return (
       <PageContainer width="narrow">
         <div className="flex items-center justify-center gap-3 py-24 text-stone">
@@ -247,7 +272,7 @@ export default function Questionnaires() {
           {upcomingUnmatchedForms.length > 0 ? (
             <div className="space-y-4">
               {upcomingUnmatchedForms.map((form) => {
-                const canEdit = canEditFlight(form.date)
+                const canEdit = canEditFlight(form.date, servicePeriods)
                 return (
                   <RideTicket
                     key={form.flight_id}

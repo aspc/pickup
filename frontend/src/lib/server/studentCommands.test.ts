@@ -5,6 +5,10 @@ jest.mock('@/utils/flightValidation', () => ({
   ...jest.requireActual('@/utils/flightValidation'),
   canEditFlight: jest.fn().mockReturnValue(true),
 }))
+jest.mock('react', () => ({
+  ...jest.requireActual('react'),
+  cache: (fn: any) => fn,
+}))
 
 import {
   acceptMatchRequest,
@@ -18,7 +22,37 @@ import {
   sendMatchRequest,
   updateOwnFlight,
 } from '@/lib/server/studentCommands'
+import {
+  getServicePeriods,
+  type ServicePeriod,
+} from '@/lib/server/getServicePeriods'
 import { canEditFlight } from '@/utils/flightValidation'
+
+jest.mock('@/lib/server/getServicePeriods', () => ({
+  getServicePeriods: jest.fn(),
+}))
+
+const mockedGetServicePeriods = jest.mocked(getServicePeriods)
+const mockedCanEditFlight = jest.mocked(canEditFlight)
+
+const mockServicePeriods: ServicePeriod[] = [
+  {
+    id: 'spring-2026',
+    name: 'Spring Break',
+    outbound: true,
+    inbound: true,
+    coverage_start: '2026-03-13',
+    coverage_end: '2026-03-22',
+    deadline: '2026-03-06T23:59:59-08:00',
+  },
+]
+
+beforeEach(() => {
+  jest.clearAllMocks()
+
+  mockedGetServicePeriods.mockResolvedValue(mockServicePeriods)
+  mockedCanEditFlight.mockReturnValue(true)
+})
 
 const createThenableEqChain = <T>(data: T, error: unknown = null) => {
   const eqCalls: Array<[string, unknown]> = []
@@ -155,8 +189,6 @@ describe('acceptMatchRequest', () => {
 })
 
 describe('cancelOwnMatch', () => {
-  const mockedCanEditFlight = jest.mocked(canEditFlight)
-
   beforeEach(() => {
     mockedCanEditFlight.mockReturnValue(true)
   })
@@ -181,7 +213,10 @@ describe('cancelOwnMatch', () => {
       success: true,
     })
 
-    expect(mockedCanEditFlight).toHaveBeenCalledWith('2026-03-14')
+    expect(mockedCanEditFlight).toHaveBeenCalledWith(
+      '2026-03-14',
+      mockServicePeriods,
+    )
     expect(rpc).toHaveBeenCalledWith('cancel_own_match', {
       p_ride_id: 17,
       p_cancelled_after_deadline: true,
@@ -204,7 +239,10 @@ describe('cancelOwnMatch', () => {
       rideId: 17,
     })
 
-    expect(mockedCanEditFlight).toHaveBeenCalledWith('2026-03-14')
+    expect(mockedCanEditFlight).toHaveBeenCalledWith(
+      '2026-03-14',
+      mockServicePeriods,
+    )
     expect(rpc).toHaveBeenCalledWith('cancel_own_match', {
       p_ride_id: 17,
       p_cancelled_after_deadline: false,
@@ -223,7 +261,7 @@ describe('cancelOwnMatch', () => {
       rideId: 17,
     })
 
-    expect(mockedCanEditFlight).toHaveBeenCalledWith('')
+    expect(mockedCanEditFlight).toHaveBeenCalledWith('', mockServicePeriods)
     expect(rpc).toHaveBeenCalledWith('cancel_own_match', {
       p_ride_id: 17,
       p_cancelled_after_deadline: false,
@@ -897,6 +935,21 @@ describe('createOwnFlight', () => {
       status: 500,
     })
   })
+
+  it('rejects flight creation after the service period deadline', async () => {
+    mockedCanEditFlight.mockReturnValue(false)
+
+    await expect(
+      createOwnFlight({
+        supabase: { from: jest.fn() },
+        userId: 'student-1',
+        payload: validPayload(),
+      }),
+    ).rejects.toMatchObject({
+      message: 'The submission deadline for this service period has passed.',
+      status: 403,
+    })
+  })
 })
 
 describe('updateOwnFlight', () => {
@@ -1044,6 +1097,36 @@ describe('updateOwnFlight', () => {
       status: 409,
     })
   })
+
+  it('rejects updates after the deadline', async () => {
+    mockedCanEditFlight.mockReturnValue(false)
+
+    const maybeSingle = jest.fn().mockResolvedValue({
+      data: {
+        flight_id: 77,
+        user_id: 'student-1',
+        date: '2026-03-14',
+      },
+      error: null,
+    })
+
+    const selectEq = jest.fn(() => ({ maybeSingle }))
+    const select = jest.fn(() => ({ eq: selectEq }))
+
+    const from = jest.fn().mockReturnValue({ select })
+
+    await expect(
+      updateOwnFlight({
+        supabase: { from, rpc: jest.fn() },
+        userId: 'student-1',
+        flightId: 77,
+        payload: { airport: 'LAX' },
+      }),
+    ).rejects.toMatchObject({
+      message: 'This flight can no longer be edited.',
+      status: 403,
+    })
+  })
 })
 
 describe('deleteOwnFlight', () => {
@@ -1138,5 +1221,36 @@ describe('deleteOwnFlight', () => {
         'This flight is part of a match. Cancel your match from the Results page before deleting.',
       status: 409,
     })
+  })
+  it('rejects deletions after the deadline', async () => {
+    mockedCanEditFlight.mockReturnValue(false)
+
+    const maybeSingle = jest.fn().mockResolvedValue({
+      data: {
+        flight_id: 88,
+        user_id: 'student-1',
+        date: '2026-03-14',
+      },
+      error: null,
+    })
+
+    const selectEq = jest.fn(() => ({ maybeSingle }))
+    const select = jest.fn(() => ({ eq: selectEq }))
+    const rpc = jest.fn()
+
+    const from = jest.fn().mockReturnValue({ select })
+
+    await expect(
+      deleteOwnFlight({
+        supabase: { from, rpc },
+        userId: 'student-1',
+        flightId: 88,
+      }),
+    ).rejects.toMatchObject({
+      message: 'This flight can no longer be deleted.',
+      status: 403,
+    })
+
+    expect(rpc).not.toHaveBeenCalled()
   })
 })

@@ -14,6 +14,7 @@ import {
   toUnmatchedFlightDto,
   type UnmatchedGroupDto,
 } from '@/contracts/readModels'
+import { getServicePeriods } from './getServicePeriods'
 
 type SupabaseClient = any
 
@@ -349,8 +350,9 @@ export async function cancelOwnMatch({
   const flightRecord = getFirst(
     matchRow?.Flights as { date?: string } | { date?: string }[] | null,
   )
+  const periods = await getServicePeriods()
   const flightDate = matchRow?.date ?? flightRecord?.date ?? ''
-  const cancelledAfterDeadline = !canEditFlight(flightDate)
+  const cancelledAfterDeadline = !canEditFlight(flightDate, periods)
 
   const { data, error } = await supabase.rpc('cancel_own_match', {
     p_ride_id: rideId,
@@ -393,11 +395,15 @@ export async function createOwnFlight({
   userId: string
   payload: Record<string, unknown>
 }) {
+  const periods = await getServicePeriods()
   const normalizedPayload = normalizeFlightWritePayload(payload, {
     mode: 'create',
   })
 
-  if (normalizedPayload.date && !canEditFlight(normalizedPayload.date)) {
+  if (
+    normalizedPayload.date &&
+    !canEditFlight(normalizedPayload.date, periods)
+  ) {
     throw createError(
       'The submission deadline for this service period has passed.',
       403,
@@ -444,6 +450,7 @@ export async function updateOwnFlight({
   flightId: number
   payload: Record<string, unknown>
 }) {
+  const periods = await getServicePeriods()
   const { data: existingFlight, error: fetchError } = await supabase
     .from('Flights')
     .select('flight_id, user_id, date')
@@ -458,7 +465,7 @@ export async function updateOwnFlight({
     throw createError('Flight not found.', 404)
   }
 
-  if (!canEditFlight(existingFlight.date)) {
+  if (!canEditFlight(existingFlight.date, periods)) {
     throw createError('This flight can no longer be edited.', 403)
   }
 
@@ -471,7 +478,7 @@ export async function updateOwnFlight({
 
   if (
     typeof normalizedPayload.date === 'string' &&
-    !canEditFlight(normalizedPayload.date)
+    !canEditFlight(normalizedPayload.date, periods)
   ) {
     throw createError(
       'The submission deadline for the updated service period has passed.',
@@ -509,6 +516,7 @@ export async function deleteOwnFlight({
   userId: string
   flightId: number
 }) {
+  const periods = await getServicePeriods()
   const { data: existingFlight, error: fetchError } = await supabase
     .from('Flights')
     .select('flight_id, user_id, date')
@@ -523,7 +531,7 @@ export async function deleteOwnFlight({
     throw createError('Flight not found.', 404)
   }
 
-  if (!canEditFlight(existingFlight.date)) {
+  if (!canEditFlight(existingFlight.date, periods)) {
     throw createError('This flight can no longer be deleted.', 403)
   }
 
