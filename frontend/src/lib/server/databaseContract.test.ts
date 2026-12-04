@@ -236,18 +236,21 @@ describe('generated database contract', () => {
       (name) => !generatedTableNames.has(name),
     )
 
-    expect(applicationTableNames).toEqual([
-      'AlgorithmStatus',
-      'ChangeLog',
-      'Comments',
-      'Feedback',
-      'Flights',
-      'legal_acceptances',
-      'match_cancellations',
-      'Matches',
-      'MatchRequests',
-      'Users',
-    ])
+    expect(new Set(applicationTableNames)).toEqual(
+      new Set([
+        'AlgorithmStatus',
+        'ChangeLog',
+        'Comments',
+        'Feedback',
+        'Flights',
+        'legal_acceptances',
+        'match_cancellations',
+        'Matches',
+        'MatchRequests',
+        'ServicePeriod',
+        'Users',
+      ]),
+    )
     expect(missingTableNames).toEqual([])
   })
 

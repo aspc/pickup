@@ -18,13 +18,13 @@ import {
   MAX_TERMINAL_LENGTH,
   validateAirlineCode,
   validateFlightNumber,
-  isFlightPastDeadline,
 } from '@/utils/flightValidation'
 import {
   getAllowedDirectionsForDate,
   isDirectionAllowedForDate,
-  isInSubsidizedWindow,
-} from '@/config/servicePeriodHelpers'
+  isFlightPastDeadline,
+} from '@/lib/servicePeriodUtils'
+import type { ServicePeriod } from '@/types/servicePeriod'
 import {
   Tooltip,
   TooltipContent,
@@ -133,6 +133,8 @@ export default function FlightForm({
   const [duplicateErrorMessage, setDuplicateErrorMessage] = useState('')
   const [deadlineErrorMessage, setDeadlineErrorMessage] = useState('')
   const [isDuplicateError, setIsDuplicateError] = useState(false)
+  const [servicePeriods, setServicePeriods] = useState<ServicePeriod[]>([])
+  const [servicePeriodsLoading, setServicePeriodsLoading] = useState(true)
   const [isPastDeadline, setIsPastDeadline] = useState(false)
   const [isProfileComplete, setIsProfileComplete] = useState(true)
   const [profileCheckComplete, setProfileCheckComplete] = useState(false)
@@ -170,10 +172,36 @@ export default function FlightForm({
   const checkedLuggageTooltip = useClickTooltip()
   const timeRangeTooltip = useClickTooltip()
 
+  useEffect(() => {
+    async function loadServicePeriods() {
+      try {
+        const response = await fetch('/api/service-periods')
+
+        if (!response.ok) {
+          throw new Error('Failed to load service periods')
+        }
+
+        const periods: ServicePeriod[] = await response.json()
+
+        setServicePeriods(periods)
+      } catch (error) {
+        console.error('Failed to load service periods', error)
+      } finally {
+        setServicePeriodsLoading(false)
+      }
+    }
+
+    loadServicePeriods()
+  }, [])
+
   const allowedDirections = useMemo(
-    () => (dateOfFlight ? getAllowedDirectionsForDate(dateOfFlight) : []),
-    [dateOfFlight],
+    () =>
+      dateOfFlight
+        ? getAllowedDirectionsForDate(dateOfFlight, servicePeriods)
+        : [],
+    [dateOfFlight, servicePeriods],
   )
+
   const flightDateBounds = useMemo(() => getFlightDateBounds(), [])
   const hasSubsidizedDirections = allowedDirections.length > 0
   const outboundAllowed = allowedDirections.includes('outbound')
@@ -303,7 +331,7 @@ export default function FlightForm({
       return
     }
 
-    const deadlineCheck = isFlightPastDeadline(dateOfFlight)
+    const deadlineCheck = isFlightPastDeadline(dateOfFlight, servicePeriods)
     if (deadlineCheck.isPastDeadline) {
       setDeadlineErrorMessage(
         `Sorry! The deadline for ${deadlineCheck.periodName} has passed. Request deadline was ${deadlineCheck.deadline?.toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}.`,
@@ -313,7 +341,7 @@ export default function FlightForm({
       setDeadlineErrorMessage('')
       setIsPastDeadline(false)
     }
-  }, [dateOfFlight])
+  }, [dateOfFlight, servicePeriods])
 
   // Clear direction when ride date no longer supports the prior selection
   useEffect(() => {
@@ -321,14 +349,15 @@ export default function FlightForm({
       return
     }
 
-    const directions = getAllowedDirectionsForDate(dateOfFlight)
+    const directions = getAllowedDirectionsForDate(dateOfFlight, servicePeriods)
+
     if (
       directions.length > 0 &&
-      !isDirectionAllowedForDate(dateOfFlight, tripType)
+      !isDirectionAllowedForDate(dateOfFlight, tripType, servicePeriods)
     ) {
       setTripType(null)
     }
-  }, [dateOfFlight, tripType])
+  }, [dateOfFlight, tripType, servicePeriods])
 
   // Check for duplicate flights in real-time when date, airport, or trip type changes
   useEffect(() => {
@@ -395,8 +424,8 @@ export default function FlightForm({
 
     const isWithinOperationalPeriod =
       tripType !== null
-        ? isInSubsidizedWindow(dateOfFlight, tripType)
-        : getAllowedDirectionsForDate(dateOfFlight).length > 0
+        ? isDirectionAllowedForDate(dateOfFlight, tripType, servicePeriods)
+        : getAllowedDirectionsForDate(dateOfFlight, servicePeriods).length > 0
 
     if (isAugust19RideDate) {
       setAspcWarningMessage(
@@ -443,6 +472,7 @@ export default function FlightForm({
     isAugust19RideDate,
     tripType,
     userSchool,
+    servicePeriods,
   ])
 
   // Check ASPC subsidy eligibility when date, airport, or times change
@@ -618,8 +648,8 @@ export default function FlightForm({
     }
 
     if (
-      getAllowedDirectionsForDate(dateOfFlight).length > 0 &&
-      !isDirectionAllowedForDate(dateOfFlight, tripType)
+      getAllowedDirectionsForDate(dateOfFlight, servicePeriods).length > 0 &&
+      !isDirectionAllowedForDate(dateOfFlight, tripType, servicePeriods)
     ) {
       setMessage(
         'The selected trip direction is not available for this ride date.',
@@ -681,8 +711,8 @@ export default function FlightForm({
     }
 
     if (
-      getAllowedDirectionsForDate(dateOfFlight).length > 0 &&
-      !isDirectionAllowedForDate(dateOfFlight, tripType)
+      getAllowedDirectionsForDate(dateOfFlight, servicePeriods).length > 0 &&
+      !isDirectionAllowedForDate(dateOfFlight, tripType, servicePeriods)
     ) {
       setMessage(
         'The selected trip direction is not available for this ride date.',
@@ -983,7 +1013,7 @@ export default function FlightForm({
         }
         if (
           hasSubsidizedDirections &&
-          !isDirectionAllowedForDate(dateOfFlight, tripType)
+          !isDirectionAllowedForDate(dateOfFlight, tripType, servicePeriods)
         ) {
           setMessage(
             'The selected trip direction is not available for this ride date.',
@@ -1117,6 +1147,14 @@ export default function FlightForm({
     return (
       <div className="flex items-center justify-center p-6 text-sm text-stone">
         Checking profile...
+      </div>
+    )
+  }
+
+  if (servicePeriodsLoading) {
+    return (
+      <div className="flex items-center justify-center p-6 text-sm text-stone">
+        Loading service periods...
       </div>
     )
   }

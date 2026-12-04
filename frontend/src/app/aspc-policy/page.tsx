@@ -1,3 +1,5 @@
+'use client'
+
 import { Lightbulb } from 'lucide-react'
 import Link from 'next/link'
 
@@ -6,15 +8,49 @@ import { Card } from '@/components/ui/Card'
 import { PageContainer, PageHeader } from '@/components/ui/PageHeader'
 import {
   formatDeadlineForDisplay,
-  formatSubsidizedWindowsForDisplay,
-} from '@/config/servicePeriodHelpers'
-import { SERVICE_PERIODS } from '@/config/servicePeriods'
+  formatCoverageWindowForDisplay,
+} from '@/lib/servicePeriodUtils'
+import { ServicePeriod } from '@/types/servicePeriod'
+import { useEffect, useState } from 'react'
 
 const textLink =
   'font-medium text-navy underline underline-offset-2 hover:text-sage'
 
 export default function ASPCPolicy() {
-  const activePeriod = SERVICE_PERIODS[SERVICE_PERIODS.length - 1]
+  const [servicePeriods, setServicePeriods] = useState<ServicePeriod[]>([])
+  const [servicePeriodsLoading, setServicePeriodsLoading] = useState(true)
+
+  useEffect(() => {
+    async function loadServicePeriods() {
+      try {
+        const response = await fetch('/api/service-periods')
+
+        if (!response.ok) {
+          throw new Error('Failed to load service periods')
+        }
+
+        const periods: ServicePeriod[] = await response.json()
+
+        setServicePeriods(periods)
+      } catch (error) {
+        console.error('Failed to load service periods', error)
+      } finally {
+        setServicePeriodsLoading(false)
+      }
+    }
+
+    loadServicePeriods()
+  }, [])
+
+  const activePeriod = servicePeriods[0]
+
+  if (servicePeriodsLoading) {
+    return (
+      <div className="flex items-center justify-center p-6 text-sm text-stone">
+        Loading service periods...
+      </div>
+    )
+  }
 
   return (
     <PageContainer width="prose">
@@ -56,7 +92,7 @@ export default function ASPCPolicy() {
                 <dt className="font-medium text-ink">Service window:</dt>
                 <dd>
                   <ul className="mt-1 list-disc space-y-1 pl-5 text-stone marker:text-sage">
-                    {formatSubsidizedWindowsForDisplay(activePeriod).map(
+                    {formatCoverageWindowForDisplay(activePeriod).map(
                       (line) => (
                         <li key={line}>{line}</li>
                       ),
@@ -103,7 +139,7 @@ export default function ASPCPolicy() {
         </div>
         <p className="mt-4 text-sm leading-relaxed text-stone">
           If a sufficient group cannot be formed, RideLink will be unable to
-          cover the ride. However, you may still use RideLink to coordinate
+          cover the ride. However, you may still use Ridelink to coordinate
           non-subsidized carpools.
         </p>
       </section>

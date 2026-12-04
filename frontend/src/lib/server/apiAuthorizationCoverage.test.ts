@@ -27,7 +27,8 @@ describe('API authorization coverage', () => {
         ),
         (match) => match[1],
       )
-      const expectedWrapper = relativePath.includes('/api/admin/')
+      const normalizedPath = relativePath.replaceAll('\\', '/')
+      const expectedWrapper = normalizedPath.includes('/api/admin/')
         ? 'withAdminRoute'
         : 'withAuthenticatedRoute'
 

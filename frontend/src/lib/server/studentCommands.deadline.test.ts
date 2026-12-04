@@ -1,12 +1,62 @@
 /** @jest-environment node */
 
 jest.mock('server-only', () => ({}))
+jest.mock('react', () => ({
+  ...jest.requireActual('react'),
+  cache: (fn: any) => fn,
+}))
+
+jest.mock('@/lib/server/getServicePeriods', () => ({
+  getServicePeriods: jest.fn(),
+}))
 
 import {
   createOwnFlight,
   deleteOwnFlight,
   updateOwnFlight,
 } from '@/lib/server/studentCommands'
+
+import { ServicePeriod } from '@/types/servicePeriod'
+import { getServicePeriods } from '@/lib/server/getServicePeriods'
+
+const mockServicePeriods: ServicePeriod[] = [
+  {
+    id: 'spring-2026',
+    name: 'Spring Break',
+    outbound: true,
+    inbound: true,
+    coverage_start: '2026-03-13',
+    coverage_end: '2026-03-22',
+    deadline: '2026-03-06T23:59:59-08:00',
+  },
+  {
+    id: 'winter-2025-outbound',
+    name: 'Winter Break (Outbound)',
+    outbound: true,
+    inbound: false,
+    coverage_start: '2025-12-09',
+    coverage_end: '2025-12-13',
+    deadline: '2025-12-03T23:59:59-08:00',
+  },
+  {
+    id: 'winter-2026-return',
+    name: 'Winter Break (Return)',
+    outbound: false,
+    inbound: true,
+    coverage_start: '2026-01-17',
+    coverage_end: '2026-01-21',
+    deadline: '2026-01-09T23:59:59-08:00',
+  },
+  {
+    id: 'summer-2026',
+    name: 'Summer Break',
+    outbound: true,
+    inbound: false,
+    coverage_start: '2026-05-12',
+    coverage_end: '2026-05-19',
+    deadline: '2026-05-06T23:59:59-07:00',
+  },
+]
 
 const completeProfile = {
   firstname: 'Taylor',
@@ -63,7 +113,10 @@ const createClient = () => {
 }
 
 describe('student flight deadline enforcement at the server boundary', () => {
+  const mockedGetServicePeriods = jest.mocked(getServicePeriods)
+
   beforeEach(() => {
+    mockedGetServicePeriods.mockResolvedValue(mockServicePeriods)
     jest.useFakeTimers()
   })
 

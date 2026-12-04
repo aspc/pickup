@@ -19,10 +19,11 @@ const collectPageRoutes = (directory: string): string[] =>
       path.join(process.cwd(), 'src/app'),
       entryPath,
     )
+    const normalizedPath = relativePath.replaceAll(path.sep, '/')
     const routePath =
-      relativePath === 'page.tsx'
+      normalizedPath === 'page.tsx'
         ? ''
-        : relativePath.replace(/\/page\.tsx$/, '').replaceAll(path.sep, '/')
+        : normalizedPath.replace(/\/page\.tsx$/, '').replaceAll(path.sep, '/')
     const representativePath = routePath.replace(/\[[^/]+\]/g, '__dynamic__')
     return [representativePath ? `/${representativePath}` : '/']
   })
@@ -87,6 +88,14 @@ describe('route access policy', () => {
 
     for (const pathname of pageRoutes) {
       const access = getPageAccess(pathname)
+      const middleware = matchesMiddleware(pathname)
+      if (middleware !== (access !== 'public')) {
+        console.log({
+          pathname,
+          access,
+          middleware,
+        })
+      }
       expect(matchesMiddleware(pathname)).toBe(access !== 'public')
     }
   })

@@ -1,14 +1,15 @@
 'use client'
 
-import { isDateCovered as isDateCoveredForPeriod } from '@/config/servicePeriodHelpers'
 import {
   AIRPORT_MIN_RIDERS,
   ALLOWED_SCHOOL,
-  COVERED_DATES_EXPLICIT,
-  COVERED_DATES_INBOUND,
-  COVERED_DATES_OUTBOUND,
   DEFAULT_AIRPORT_MIN_RIDERS,
 } from '@/config/subsidyConfig'
+
+import { isInSubsidizedWindow } from '@/lib/servicePeriodUtils'
+
+import type { ServicePeriod } from '@/types/servicePeriod'
+
 import { useCallback, useMemo } from 'react'
 
 export interface ComputeSubsidyInput {
@@ -44,13 +45,12 @@ export interface ComputeSubsidyResult {
  * 3. Covered: ride date + direction in allowed list
  * Connect rides never get vouchers.
  */
-export function useSubsidyLogic() {
-  const isDateCoveredFn = useCallback((date: string, toAirport: boolean) => {
-    if (!COVERED_DATES_EXPLICIT) {
-      return true
-    }
-    return isDateCoveredForPeriod(date, toAirport)
-  }, [])
+export function useSubsidyLogic(servicePeriods: ServicePeriod[]) {
+  const isDateCoveredFn = useCallback(
+    (date: string, toAirport: boolean) =>
+      isInSubsidizedWindow(date, toAirport, servicePeriods),
+    [servicePeriods],
+  )
 
   const computeGroupSubsidized = useCallback(
     (input: ComputeSubsidyInput): ComputeSubsidyResult => {
@@ -61,6 +61,7 @@ export function useSubsidyLogic() {
 
       const minRiders =
         AIRPORT_MIN_RIDERS[airport] ?? DEFAULT_AIRPORT_MIN_RIDERS
+
       const meetsThreshold = riderCount >= minRiders
 
       const allAllowedSchool = riderSchools.every(
@@ -70,30 +71,36 @@ export function useSubsidyLogic() {
       const subsidized = meetsThreshold && allAllowedSchool && covered
 
       const isConnect = uberType?.toLowerCase() === 'connect'
+
       const assignVoucher = subsidized && covered && !isConnect
 
       const voucherBlockers: string[] = []
+
       if (!assignVoucher) {
         if (isConnect) {
           voucherBlockers.push(
             'Contingency vouchers are not applied to Uber Connect rides.',
           )
         }
+
         if (!allAllowedSchool) {
           const schoolLabel =
-            riderSchools.map((s) => (s ?? '').trim()).find(Boolean) ||
+            riderSchools.map((s) => (s ?? '').trim()).find(Boolean) ??
             'not on file'
+
           voucherBlockers.push(
             `ASPC subsidy vouchers are only for ${ALLOWED_SCHOOL} riders (your school: ${schoolLabel}).`,
           )
         }
-        if (COVERED_DATES_EXPLICIT && !covered) {
+
+        if (!covered) {
           voucherBlockers.push(
             toAirport
               ? 'Your new ride date is outside the subsidized travel dates for trips to the airport.'
               : 'Your new ride date is outside the subsidized travel dates for trips from the airport.',
           )
         }
+
         if (!meetsThreshold) {
           voucherBlockers.push(
             `Subsidized rides need at least ${minRiders} rider(s) in the same Uber at ${airport}; after this delay you are solo until you join a group.`,
@@ -101,7 +108,12 @@ export function useSubsidyLogic() {
         }
       }
 
-      return { subsidized, covered, assignVoucher, voucherBlockers }
+      return {
+        subsidized,
+        covered,
+        assignVoucher,
+        voucherBlockers,
+      }
     },
     [isDateCoveredFn],
   )
@@ -111,9 +123,6 @@ export function useSubsidyLogic() {
       isDateCovered: isDateCoveredFn,
       computeGroupSubsidized,
       config: {
-        COVERED_DATES_EXPLICIT,
-        COVERED_DATES_OUTBOUND,
-        COVERED_DATES_INBOUND,
         AIRPORT_MIN_RIDERS,
         ALLOWED_SCHOOL,
       },

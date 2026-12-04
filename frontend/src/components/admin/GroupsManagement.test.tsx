@@ -1,5 +1,18 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ServicePeriod } from '@/types/servicePeriod'
+
+const mockServicePeriods: ServicePeriod[] = [
+  {
+    id: 'fall-2026',
+    name: 'Fall 2026',
+    outbound: true,
+    inbound: true,
+    coverage_start: '2026-08-20',
+    coverage_end: '2026-12-20',
+    deadline: '2026-08-01',
+  },
+]
 
 const createBrowserClientMock = jest.fn(() => ({}))
 const useAuthMock = jest.fn(() => ({
@@ -227,16 +240,33 @@ const adminUser = {
 const randomUuidMock = jest.fn(() => 'batch-uuid-1')
 
 const openCreateGroupPanel = async () => {
-  await userEvent.click(screen.getByTitle(/Expand sidebar/i))
-  const createGroupButtons = screen.getAllByRole('button', {
+  const expandButton = await screen.findByTitle(/Expand sidebar/i)
+
+  await userEvent.click(expandButton)
+
+  const createGroupButtons = await screen.findAllByRole('button', {
     name: 'Create Group',
   })
+
   await userEvent.click(createGroupButtons[0])
+}
+
+const renderGroupsManagement = async () => {
+  const result = render(<GroupsManagement user={adminUser} />)
+
+  await screen.findByTitle(/Expand sidebar/i)
+
+  return result
 }
 
 describe('GroupsManagement', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async (): Promise<ServicePeriod[]> => mockServicePeriods,
+    })
+
     Object.defineProperty(globalThis, 'crypto', {
       value: {
         randomUUID: randomUuidMock,
@@ -250,8 +280,7 @@ describe('GroupsManagement', () => {
   })
 
   it('shows a validation error when creating a group with too few riders', async () => {
-    render(<GroupsManagement user={adminUser} />)
-
+    await renderGroupsManagement()
     await openCreateGroupPanel()
     await userEvent.click(
       screen.getByRole('button', { name: /Trigger Create Group/i }),
@@ -264,8 +293,7 @@ describe('GroupsManagement', () => {
   })
 
   it('shows a validation error when the group date is missing', async () => {
-    render(<GroupsManagement user={adminUser} />)
-
+    await renderGroupsManagement()
     await openCreateGroupPanel()
     await userEvent.click(
       screen.getByRole('button', { name: /Add Rider One/i }),
@@ -284,8 +312,7 @@ describe('GroupsManagement', () => {
   })
 
   it('creates a group and logs the create-group change on success', async () => {
-    render(<GroupsManagement user={adminUser} />)
-
+    await renderGroupsManagement()
     await openCreateGroupPanel()
     await userEvent.click(
       screen.getByRole('button', { name: /Add Rider One/i }),

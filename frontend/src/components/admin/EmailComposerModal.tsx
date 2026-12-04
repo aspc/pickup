@@ -14,15 +14,15 @@ type EmailSendResult = {
   total: number
 }
 
-type EmailComposerModalProps = {
+type ActionModalProps = {
   title: string
   /** Who receives the email, e.g. "matched riders from 2026-10-22, all airports" */
   audience: string
-  /** Placeholders the edge function fills in per recipient */
-  placeholders: string[]
+  servicePeriodId: string
   endpoint: string
+  placeholders?: string[]
   /** Recipient filters merged into every request */
-  filters: Record<string, unknown>
+  filters?: Record<string, unknown>
   /** Returns an error message when the filters are incomplete */
   validate?: () => string | null
   onClose: () => void
@@ -37,12 +37,13 @@ const pluralize = (count: number, word: string) =>
 export default function EmailComposerModal({
   title,
   audience,
-  placeholders,
+  servicePeriodId,
   endpoint,
+  placeholders,
   filters,
   validate,
   onClose,
-}: EmailComposerModalProps) {
+}: ActionModalProps) {
   const titleId = useId()
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
@@ -61,6 +62,7 @@ export default function EmailComposerModal({
 
   const request = async <T,>(dryRun: boolean) =>
     postJson<T & { success?: boolean; message?: string }>(endpoint, {
+      serviceperiodID: servicePeriodId,
       ...filters,
       dry_run: dryRun,
       custom_subject: subject,
@@ -68,7 +70,9 @@ export default function EmailComposerModal({
     })
 
   const run = async (kind: 'preview' | 'send') => {
-    const validationError = validate?.() ?? null
+    const validationError = !servicePeriodId
+      ? 'Please select a service period.'
+      : (validate?.() ?? null)
     if (validationError) {
       setError(validationError)
       return
@@ -76,7 +80,7 @@ export default function EmailComposerModal({
     if (
       kind === 'send' &&
       !window.confirm(
-        `Send this email to all ${audience}? This can't be undone.`,
+        `Send this email to all matched under ${audience}? This can't be undone.`,
       )
     ) {
       return
@@ -117,7 +121,9 @@ export default function EmailComposerModal({
             <h2 id={titleId} className="text-xl font-semibold text-navy">
               {title}
             </h2>
-            <p className="mt-1 text-sm text-stone">To: {audience}</p>
+            <p className="mt-1 text-sm text-stone">
+              For service period: {servicePeriodId}
+            </p>
           </div>
           <button
             type="button"
@@ -161,7 +167,7 @@ export default function EmailComposerModal({
         <p className="mt-2 text-xs text-stone">
           Leave a field empty to use the standard subject or email. Plain text
           only. Placeholders, filled in for each recipient:{' '}
-          {placeholders.map((placeholder, index) => (
+          {placeholders?.map((placeholder, index) => (
             <span key={placeholder}>
               {index > 0 && ', '}
               <code className="rounded bg-sunken px-1">{placeholder}</code>
@@ -232,7 +238,7 @@ export default function EmailComposerModal({
           <button
             type="button"
             onClick={() => run('preview')}
-            disabled={pending !== null}
+            disabled={pending !== null || !servicePeriodId}
             className="rounded-md border border-line-strong bg-card px-4 py-2 font-medium text-navy transition-colors hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-60"
           >
             {pending === 'preview' ? 'Checking...' : 'Preview Email'}
@@ -240,7 +246,7 @@ export default function EmailComposerModal({
           <button
             type="button"
             onClick={() => run('send')}
-            disabled={pending !== null}
+            disabled={pending !== null || !servicePeriodId}
             className="rounded-md bg-navy px-4 py-2 font-medium text-white hover:bg-navy-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {pending === 'send' ? 'Sending...' : 'Send Email'}

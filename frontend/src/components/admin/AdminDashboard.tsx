@@ -9,6 +9,7 @@ import {
   formatCancellationFee,
 } from '@/utils/cancellationFees'
 import EmailComposerModal from '@/components/admin/EmailComposerModal'
+import { AddServicePeriodModal } from '@/components/admin/AddServicePeriod'
 import { useEffect, useState } from 'react'
 
 const formatDateTime = (dateString: string): string => {
@@ -34,34 +35,6 @@ const formatDateForInput = (date: Date): string => {
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
-}
-
-type EmailAirport = '' | 'LAX' | 'ONT'
-type EmailDirection = '' | 'TO' | 'FROM'
-
-const describeMatchEmailAudience = (
-  dateStart: string,
-  dateEnd: string,
-  airport: EmailAirport,
-  direction: EmailDirection,
-) => {
-  const dates =
-    dateStart && dateEnd
-      ? `rides ${dateStart} to ${dateEnd}`
-      : dateStart
-        ? `rides from ${dateStart}`
-        : dateEnd
-          ? `rides until ${dateEnd}`
-          : 'all ride dates'
-  const route =
-    direction === 'TO'
-      ? `to ${airport || 'any airport'}`
-      : direction === 'FROM'
-        ? `from ${airport || 'any airport'}`
-        : airport
-          ? `to and from ${airport}`
-          : 'all airports and directions'
-  return `verified matches not yet emailed (${dates}, ${route})`
 }
 
 const getDefaultUnmatchedDateWindow = () => {
@@ -95,14 +68,18 @@ export default function AdminDashboard() {
   const [unmatchedDateEnd, setUnmatchedDateEnd] = useState<string>(
     () => getDefaultUnmatchedDateWindow().end,
   )
-  // Match emails: ride date range plus optional airport/direction filters
-  const [matchEmailDateStart, setMatchEmailDateStart] = useState<string>(() =>
-    formatDateForInput(new Date()),
-  )
-  const [matchEmailDateEnd, setMatchEmailDateEnd] = useState<string>('')
-  const [matchEmailAirport, setMatchEmailAirport] = useState<EmailAirport>('')
-  const [matchEmailDirection, setMatchEmailDirection] =
-    useState<EmailDirection>('')
+
+  //service period
+  const [showAddServiceModal, setShowAddServiceModal] = useState(false)
+
+  //Dropdown for service periods
+  const [servicePeriods, setServicePeriods] = useState<
+    { id: string; name: string }[]
+  >([])
+
+  const [selectedServicePeriod, setSelectedServicePeriod] = useState('')
+
+  //EmailComposer
   const [showMatchEmailComposer, setShowMatchEmailComposer] = useState(false)
 
   // Unmatched emails state
@@ -207,6 +184,22 @@ export default function AdminDashboard() {
     fetchDashboardData()
   }, [unmatchedDateStart, unmatchedDateEnd])
 
+  useEffect(() => {
+    async function loadServicePeriods() {
+      const response = await fetch('/api/admin/service-period')
+
+      if (!response.ok) {
+        throw new Error('Failed to load service periods')
+      }
+
+      const data = await response.json()
+
+      setServicePeriods(data)
+    }
+
+    loadServicePeriods()
+  }, [])
+
   const fetchCancellations = async (waived: boolean) => {
     if (!cancellationsDateStart || !cancellationsDateEnd) return
     setCancellationsLoading(true)
@@ -267,7 +260,7 @@ export default function AdminDashboard() {
       <div className="mx-auto max-w-7xl">
         {/* Header */}
         <h1 className="mb-8 font-display text-[32px] font-semibold text-navy sm:text-[40px]">
-          RideLink Dashboard
+          Ridelink Dashboard
         </h1>
 
         {/* Stats Cards - 5 Column Grid */}
@@ -375,6 +368,31 @@ export default function AdminDashboard() {
             View & manage groups
           </ButtonLink>
         </div>
+
+        {/* Service Period */}
+        <div className="mb-8 rounded-lg border border-line bg-card shadow-card">
+          <div className="border-b border-line px-6 py-4">
+            <h2 className="text-lg font-semibold text-navy">Service Periods</h2>
+            <p className="mt-1 text-sm text-stone">
+              Create a new service period for students.
+            </p>
+          </div>
+          <div className="p-6">
+            <div className="mb-4 flex flex-wrap items-end gap-4">
+              <button
+                onClick={() => setShowAddServiceModal(true)}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-navy px-4 text-sm font-medium text-white transition-[background-color,transform] duration-150 hover:bg-navy-700 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
+              >
+                Add Service Period
+              </button>
+            </div>
+          </div>
+        </div>
+        <AddServicePeriodModal
+          isOpen={showAddServiceModal}
+          onClose={() => setShowAddServiceModal(false)}
+          onSuccess={() => setShowAddServiceModal(false)}
+        />
 
         {/* Match no-shows */}
         <div className="mb-8 rounded-lg border border-line bg-card shadow-card">
@@ -762,84 +780,38 @@ export default function AdminDashboard() {
             <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label
-                  htmlFor="match-email-date-start"
-                  className="mb-2 block text-sm font-medium text-ink"
+                  htmlFor="service-period"
+                  className="mb-1 block text-sm font-medium"
                 >
-                  Ride date from (optional)
-                </label>
-                <input
-                  id="match-email-date-start"
-                  type="date"
-                  value={matchEmailDateStart}
-                  onChange={(e) => setMatchEmailDateStart(e.target.value)}
-                  className="w-full rounded-lg border border-line-strong bg-card px-4 py-2 text-ink focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/30"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="match-email-date-end"
-                  className="mb-2 block text-sm font-medium text-ink"
-                >
-                  Ride date to (optional)
-                </label>
-                <input
-                  id="match-email-date-end"
-                  type="date"
-                  value={matchEmailDateEnd}
-                  min={matchEmailDateStart || undefined}
-                  onChange={(e) => setMatchEmailDateEnd(e.target.value)}
-                  className="w-full rounded-lg border border-line-strong bg-card px-4 py-2 text-ink focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/30"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="match-email-airport"
-                  className="mb-2 block text-sm font-medium text-ink"
-                >
-                  Airport
+                  Service Period
                 </label>
                 <select
-                  id="match-email-airport"
-                  value={matchEmailAirport}
-                  onChange={(e) =>
-                    setMatchEmailAirport(e.target.value as EmailAirport)
-                  }
+                  id="service-period"
+                  value={selectedServicePeriod}
+                  onChange={(e) => setSelectedServicePeriod(e.target.value)}
                   className="w-full rounded-lg border border-line-strong bg-card px-4 py-2 text-ink focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/30"
+                  required
                 >
-                  <option value="">All airports</option>
-                  <option value="LAX">LAX</option>
-                  <option value="ONT">ONT</option>
-                </select>
-              </div>
+                  <option value="">Select a service period</option>
 
-              <div>
-                <label
-                  htmlFor="match-email-direction"
-                  className="mb-2 block text-sm font-medium text-ink"
-                >
-                  Direction
-                </label>
-                <select
-                  id="match-email-direction"
-                  value={matchEmailDirection}
-                  onChange={(e) =>
-                    setMatchEmailDirection(e.target.value as EmailDirection)
-                  }
-                  className="w-full rounded-lg border border-line-strong bg-card px-4 py-2 text-ink focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/30"
-                >
-                  <option value="">Both directions</option>
-                  <option value="TO">To the airport</option>
-                  <option value="FROM">From the airport</option>
+                  {servicePeriods.map((period) => (
+                    <option key={period.id} value={period.id}>
+                      {period.id}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
-
+            {!selectedServicePeriod && (
+              <div className="rounded-lg border border-warning/30 bg-warning-tint p-3 text-sm text-ink">
+                {'Please select a service period'}
+              </div>
+            )}
             <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => setShowMatchEmailComposer(true)}
+                disabled={!selectedServicePeriod}
                 className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-navy px-5 text-sm font-medium text-white transition-[background-color,transform] duration-150 hover:bg-navy-700 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
               >
                 Email matched riders
@@ -848,12 +820,9 @@ export default function AdminDashboard() {
             {showMatchEmailComposer && (
               <EmailComposerModal
                 title="Email matched riders"
-                audience={describeMatchEmailAudience(
-                  matchEmailDateStart,
-                  matchEmailDateEnd,
-                  matchEmailAirport,
-                  matchEmailDirection,
-                )}
+                audience={`Matched riders for service period: ${selectedServicePeriod}`}
+                servicePeriodId={selectedServicePeriod}
+                endpoint="/api/admin/send-match-emails"
                 placeholders={[
                   '{{name}}',
                   '{{rideDate}}',
@@ -863,13 +832,6 @@ export default function AdminDashboard() {
                   '{{flightNumber}}',
                   '{{groupMembers}}',
                 ]}
-                endpoint="/api/admin/send-match-emails"
-                filters={{
-                  date_start: matchEmailDateStart || undefined,
-                  date_end: matchEmailDateEnd || undefined,
-                  airport: matchEmailAirport || undefined,
-                  direction: matchEmailDirection || undefined,
-                }}
                 onClose={() => setShowMatchEmailComposer(false)}
               />
             )}
@@ -936,6 +898,7 @@ export default function AdminDashboard() {
             {showUnmatchedEmailComposer && (
               <EmailComposerModal
                 title="Email unmatched riders"
+                servicePeriodId="unknown"
                 audience={`unmatched riders not yet emailed (flights ${unmatchedEmailDateStart || '?'} to ${unmatchedEmailDateEnd || '?'})`}
                 placeholders={[
                   '{{name}}',
