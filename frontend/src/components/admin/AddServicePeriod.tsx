@@ -63,8 +63,8 @@ export function AddServicePeriodModal({
           year,
           outbound,
           inbound,
-          coverageStart,
-          coverageEnd,
+          coverage_start: coverageStart,
+          coverage_end: coverageEnd,
           deadline,
         }),
       })
